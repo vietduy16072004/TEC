@@ -2,7 +2,7 @@
 
 **One personal AI agent for your Windows PC and Android phone.**
 
-Speak to TEC in English or Vietnamese to open apps, dictate messages, search the web, or start a routine on your PC from your phone. Your notes and preferences follow you when your devices reconnect.
+Speak to TEC in English or Vietnamese to search the web, open apps, or control your PC from your phone. Dictate text directly into Microsoft Word, or describe your ideas and let TEC draft an email, a message, or a social media post.
 
 > **Project status** — This repository contains the product design. There is no installable app yet. The examples below describe the intended experience.
 
@@ -30,7 +30,9 @@ These examples are in English. You can ask for the same tasks in Vietnamese.
 | --- | --- |
 | "Open Chrome and set the volume to 35 percent." | Opens the browser on the current device and checks the volume level. |
 | "Take a note. Pick up an SSD on the way home." | Saves the note on your device, even without a connection. |
-| "Type this into my document." | Transcribes your words and checks that the intended text field still has focus before inserting them. |
+| "In Word, type exactly what I say next." | Transcribes your words without rewriting them and checks that the document still has focus before inserting the text. |
+| "Draft an email asking the team to move Friday's meeting to Monday." | Turns your request into an email with a subject line and a draft you can edit. |
+| "Turn these notes into a short LinkedIn post for developers." | Adapts your ideas to the audience and platform, then shows you the draft for review. |
 | "Tell Mom I'll be home 30 minutes late." | Shows the recipient and draft for review. If the messaging app doesn't support sending through TEC, you send it yourself. |
 | "Search YouTube for Rust tutorials." | Opens the search results directly in the app or browser. |
 | "Find the latest train schedules from Hanoi to Hue." | Searches the web for current schedules and links to the sources. |
@@ -61,7 +63,7 @@ Press the talk button or say **"Hey TEC."** Speech recognition turns your words 
                 Spoken reply
 ```
 
-For a request like "turn these notes into a polite email," a language model can draft the text. You review it before anything is sent. If the recipient is unclear, TEC asks you to choose.
+**Dictation** captures your wording using on-device speech recognition. **Drafting** uses a language model to turn your main points into a complete text in the tone you choose. You review the draft and confirm the recipient or account before anything is sent or published.
 
 ### What works without the internet?
 
@@ -97,7 +99,7 @@ Remote access outside the local network requires a separate secure connection, s
 ## Privacy and control
 
 - Mute the microphone, stop a task or revoke a paired device from the dashboard.
-- Review the destination and content before sending a message, sharing a file or deleting data.
+- Review the destination and content before sending an email or message, publishing a post, sharing a file or deleting data.
 - Keep raw audio and screenshots out of history by default. Sharing screen content with a cloud model requires permission.
 - Choose on-device AI, a hybrid setup or a cloud provider. Track usage and set a monthly limit for new cloud requests.
 - Text from websites, emails and documents cannot grant permission to run commands.
