@@ -1,8 +1,8 @@
 # TEC
 
-**One voice assistant for your Windows PC and Android phone.**
+**One personal AI agent for your Windows PC and Android phone.**
 
-TEC is designed to understand spoken Vietnamese. Open apps, dictate messages, check the weather, or ask your phone to start a routine on your PC. Your notes and preferences follow you when your devices reconnect.
+Speak to TEC in English or Vietnamese to open apps, dictate messages, search the web, or start a routine on your PC from your phone. Your notes and preferences follow you when your devices reconnect.
 
 > **Project status** — This repository contains the product design. There is no installable app yet. The examples below describe the intended experience.
 
@@ -24,7 +24,7 @@ If the server fails to start, TEC tells you which step failed. If your PC is off
 
 ## Everyday voice commands
 
-These examples are English translations of spoken Vietnamese commands.
+These examples are in English. You can ask for the same tasks in Vietnamese.
 
 | You say | What TEC does |
 | --- | --- |
@@ -33,7 +33,7 @@ These examples are English translations of spoken Vietnamese commands.
 | "Type this into my document." | Transcribes your words and checks that the intended text field still has focus before inserting them. |
 | "Tell Mom I'll be home 30 minutes late." | Shows the recipient and draft for review. If the messaging app doesn't support sending through TEC, you send it yourself. |
 | "Search YouTube for Rust tutorials." | Opens the search results directly in the app or browser. |
-| "Will it rain in Hanoi this afternoon?" | Checks a weather service and reports the forecast time and location. |
+| "Find the latest train schedules from Hanoi to Hue." | Searches the web for current schedules and links to the sources. |
 | "Read the latest Newsday headlines." | Reads available headlines with their source and publication time. |
 | "Read the note I made on my phone." | Finds the synced note on your PC and reads it aloud. |
 
@@ -71,7 +71,7 @@ For a request like "turn these notes into a polite email," a language model can 
 | Shared Wi-Fi without internet | Pair devices, sync changes and send commands to a connected PC. |
 | Internet | Look up live information, open search results and use optional cloud AI. |
 
-Opening a Google search requires internet access but no AI subscription. A weather lookup uses a weather provider. Summarizing several articles may use a language model.
+TEC can open a Google search without an AI subscription. For a more detailed answer, it can use a language model to summarize information from several sources and link back to them.
 
 ## Pair once, keep working offline
 
