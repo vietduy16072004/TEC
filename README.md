@@ -2,7 +2,7 @@
 
 **One personal AI agent for your Windows PC and Android phone.**
 
-Speak to TEC in English or Vietnamese to search the web, open apps, or control your PC from your phone. Dictate text directly into Microsoft Word, or describe your ideas and let TEC draft an email, a message, or a social media post.
+Use your voice in English or Vietnamese to create text, search the web, open apps, and control your PC from your phone.
 
 > **Project status** — This repository contains the product design. There is no installable app yet. The examples below describe the intended experience.
 
