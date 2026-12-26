@@ -1,0 +1,127 @@
+# TEC
+
+**One voice assistant for your Windows PC and Android phone.**
+
+TEC is designed to understand spoken Vietnamese. Open apps, dictate messages, check the weather, or ask your phone to start a routine on your PC. Your notes and preferences follow you when your devices reconnect.
+
+> **Project status** — This repository contains the product design. There is no installable app yet. The examples below describe the intended experience.
+
+## From phone to PC
+
+Imagine walking into your office with your phone in hand. You say, **"TEC, start my workday on the PC."** Your phone sends the request to the computer you paired earlier.
+
+```text
+  Android phone                  Windows PC
+  ┌─────────────┐               ┌───────────────────┐
+  │ Start my    │   Wi-Fi       │ Open the project  │
+  │ workday     │ ────────────► │ Start the server  │
+  │             │               │ Open dashboard    │
+  │ Hear reply   │ ◄──────────── │ Check each step   │
+  └─────────────┘               └───────────────────┘
+```
+
+If the server fails to start, TEC tells you which step failed. If your PC is offline, the routine stays stopped. It won't start unexpectedly when the PC reconnects.
+
+## Everyday voice commands
+
+These examples are English translations of spoken Vietnamese commands.
+
+| You say | What TEC does |
+| --- | --- |
+| "Open Chrome and set the volume to 35 percent." | Opens the browser on the current device and checks the volume level. |
+| "Take a note. Pick up an SSD on the way home." | Saves the note on your device, even without a connection. |
+| "Type this into my document." | Transcribes your words and checks that the intended text field still has focus before inserting them. |
+| "Tell Mom I'll be home 30 minutes late." | Shows the recipient and draft for review. If the messaging app doesn't support sending through TEC, you send it yourself. |
+| "Search YouTube for Rust tutorials." | Opens the search results directly in the app or browser. |
+| "Will it rain in Hanoi this afternoon?" | Checks a weather service and reports the forecast time and location. |
+| "Read the latest Newsday headlines." | Reads available headlines with their source and publication time. |
+| "Read the note I made on my phone." | Finds the synced note on your PC and reads it aloud. |
+
+## How a voice command works
+
+Press the talk button or say **"Hey TEC."** Speech recognition turns your words into text on the device. A familiar command like "open Chrome" can go straight to a built-in action.
+
+```text
+                  Your voice
+                      │
+              Speech to text
+                      │
+             ┌────────┴────────┐
+             ▼                 ▼
+       Known command      Needs context
+             │                 │
+       Built-in action    Local or cloud AI
+             │                 │
+             └────────┬────────┘
+                      ▼
+              Check permissions
+                      │
+               Run and verify
+                      │
+                Spoken reply
+```
+
+For a request like "turn these notes into a polite email," a language model can draft the text. You review it before anything is sent. If the recipient is unclear, TEC asks you to choose.
+
+### What works without the internet?
+
+| Connection | Available tasks |
+| --- | --- |
+| Offline | Dictation, notes, app shortcuts, volume controls and speech playback with the required language files installed. |
+| Shared Wi-Fi without internet | Pair devices, sync changes and send commands to a connected PC. |
+| Internet | Look up live information, open search results and use optional cloud AI. |
+
+Opening a Google search requires internet access but no AI subscription. A weather lookup uses a weather provider. Summarizing several articles may use a language model.
+
+## Pair once, keep working offline
+
+Open **Link Device** on Windows, scan the QR code with TEC on Android, then compare the code on both screens. Approve the device and choose what it can access. A local setup requires no TEC account or hosted server.
+
+```text
+     Windows PC                   Android phone
+   ┌─────────────┐               ┌─────────────┐
+   │ Notes       │               │ Notes       │
+   │ Preferences │ ◄───────────► │ Preferences │
+   │ History     │ Secure sync   │ History     │
+   └─────────────┘               └─────────────┘
+```
+
+Each device keeps its own copy of the data you choose to share. Add a note on your phone while the PC is off and it syncs when they reconnect. If both devices edit the same note offline, TEC keeps both versions for review.
+
+- **Shared by choice** — Notes, reminders, conversation history, preferences and custom routines.
+- **Kept on each device** — App paths, microphone settings, system permissions, private keys and API credentials.
+- **Available on request** — A paired PC can run a local AI model for the phone. If the PC is unavailable, TEC asks before switching to a cloud provider.
+
+Remote access outside the local network requires a separate secure connection, such as a private VPN or an authenticated relay.
+
+## Privacy and control
+
+- Mute the microphone, stop a task or revoke a paired device from the dashboard.
+- Review the destination and content before sending a message, sharing a file or deleting data.
+- Keep raw audio and screenshots out of history by default. Sharing screen content with a cloud model requires permission.
+- Choose on-device AI, a hybrid setup or a cloud provider. Track usage and set a monthly limit for new cloud requests.
+- Text from websites, emails and documents cannot grant permission to run commands.
+
+## Under the hood
+
+Windows and Android share the same Rust logic for interpreting commands, checking permissions and syncing data. Each platform handles its own apps and hardware.
+
+```text
+                 Shared Rust core
+                /                \
+         Windows adapter      Android adapter
+               │                     │
+         Windows APIs          Android Intents
+               │                     │
+         Desktop apps           Mobile apps
+```
+
+| Component | Proposed technology |
+| --- | --- |
+| Desktop and mobile interface | [Tauri 2](https://v2.tauri.app/), React, TypeScript and Tailwind CSS |
+| Voice input and playback | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), voice activity detection and on-device speech synthesis |
+| Device integration | [Windows UI Automation](https://learn.microsoft.com/en-us/windows/win32/winauto/entry-uiauto-win32) and [Android Intents](https://developer.android.com/guide/components/intents-common) through Kotlin |
+| Storage and sync | SQLite on each device, local network discovery and encrypted WebSockets |
+| Optional AI | A local model through llama.cpp or Ollama, or the [OpenAI Responses API](https://developers.openai.com/api/docs/quickstart) |
+
+Available actions depend on the operating system, the target app and the permissions you grant. When an app cannot complete an action directly, TEC offers a supported next step, such as opening a draft for you to send.
