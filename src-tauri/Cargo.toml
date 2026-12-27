@@ -1,0 +1,48 @@
+[package]
+name = "tec"
+version = "1.0.7"
+edition = "2021"
+
+[lib]
+name = "tec_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ed25519-dalek = "2"
+sha2="0.10"
+aes-gcm="0.10"
+semver="1"
+anyhow = "1"
+base64 = "0.22"
+snow = "0.9"
+if-addrs = "0.13"
+uuid = { version="1", features= ["v4"] }
+rusqlite = { version = '0.37', features = ['bundled'] }
+tempfile = '3'
+url = '2'
+tauri = { version = "2", features = [] }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization="0.1"
+mdns-sd = "0.17"
+[target.'cfg(windows)'.dependencies]
+cpal="0.15"
+tauri-plugin-single-instance = "2"
+windows-sys = { version="0.61", features= ["Win32_Security_Cryptography", "Win32_Foundation"] }
+reqwest = { version="0.13", default-features=false, features= ["blocking", "json", "native-tls"] }
+winreg = "0.55"
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "ApplicationModel", "Win32_Storage_Packaging_Appx", "Win32_Foundation"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = {version="0.12",default-features=false,features= ["blocking", "json", "rustls-tls"] }
+
+[profile.dev]
+debug = 0
+
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

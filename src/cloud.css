@@ -1,0 +1,117 @@
+.cloud[hidden] {
+  display: none !important;
+}
+.cloud .device > div {
+  flex: 1;
+  min-width: 110px;
+}
+.cloud .device small,
+.cloud .card small {
+  line-height: 1.5;
+}
+.cloud .card > input,
+.cloud .card > button {
+  margin: 9px 0;
+}
+.cloud .feedback {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.cloud summary {
+  cursor: pointer;
+}
+.cloud .current[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.welcome {
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.welcome h2 {
+  font-size: clamp(26px, 4vw, 40px);
+  margin: 14px 0;
+}
+.welcome img {
+  width: 114px;
+}
+.cloud-entry {
+  background: linear-gradient(120deg, #176cdf15, #aa4aff16);
+  border: 1px solid var(--edge);
+  width: 100%;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 12px 16px;
+  color: var(--accent);
+}
+@media (max-height: 500px) {
+  .welcome {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 500px) {
+  .cloud .device button {
+    font-size: 12px;
+  }
+  .cloud .subnav button {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+}
+.cloud .lan fieldset button {
+  margin: 5px 0;
+}
+.cloud .lan fieldset label {
+  display: block;
+  margin: 12px 0;
+}
+.cloud .lan fieldset input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.cloud .lan .row > svg {
+  color: var(--accent);
+}
+.cloud .lan .pair svg {
+  max-width: 100%;
+  height: auto;
+}
+.cloud .lan .row button {
+  white-space: normal;
+}
+@media (max-width: 540px) {
+  .cloud .lan {
+    padding: 14px;
+  }
+  .cloud .lan button {
+    font-size: 13px;
+    padding: 9px;
+  }
+}
+
+button.cloud-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  white-space: normal;
+  text-align: left;
+  gap: 14px;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.cloud-entry strong, .cloud-entry small { display:block; line-height:1.4 }
+.cloud-entry small { color:var(--muted); font-size: 0.92em; margin-top: 3px }
+@media(max-width:600px){
+  article button:not(.toggle, .grant) {white-space:normal;overflow-wrap:anywhere;max-width:100%;min-width:0;height:auto}
+  article .panel span, article .device > div {min-width:0}
+  article .panel svg, article .toggle {flex-shrink:0}
+  .space .subnav button {min-width:64px}
+  .heading h2 {min-width:0; overflow-wrap:anywhere}
+}

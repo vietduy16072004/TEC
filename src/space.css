@@ -1,0 +1,179 @@
+.space fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.space .subnav,
+.space .row,
+.space .device,
+.space h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.space .subnav {
+  padding: 4px;
+  border-radius: 15px;
+  background: var(--tile);
+  border: 1px solid var(--edge);
+  margin-bottom: 20px;
+}
+.subnav button {
+  flex: 1;
+}
+.space .current,
+.space .feedback {
+  color: var(--accent);
+}
+.space .device,
+.space .card,
+.space .pair {
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  padding: 20px;
+  margin: 12px 0;
+  background: var(--tile);
+  overflow-wrap: anywhere;
+}
+.space .device {
+  background: linear-gradient(120deg, #378fff17, #9444ff12);
+  gap: 14px;
+}
+.space .device svg,
+.space .card > svg,
+.space .pair h3 {
+  color: var(--accent);
+}
+.space em {
+  font-size: 12px;
+  font-style: normal;
+  color: var(--muted);
+  margin-left: auto;
+}
+.space .on {
+  color: var(--green);
+}
+.space p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.space .card p {
+  color: var(--fg);
+}
+.space .pair {
+  text-align: center;
+}
+.space .pair h3 {
+  display: block;
+  margin: 8px auto;
+}
+.space .pair > svg {
+  display: block;
+  margin: 18px auto;
+  border-radius: 14px;
+}
+.space .primary {
+  background: linear-gradient(120deg, #4068de, #7045db);
+  color: white;
+  padding: 0 16px;
+}
+.space .panel > div {
+  padding: 12px 16px;
+}
+.space .grant {
+  width: 44px;
+  min-height: 25px;
+  border-radius: 20px;
+  background: var(--edge);
+}
+.space .grant[aria-checked="true"] {
+  background: #5c62e8;
+}
+.space .grant i {
+  display: block;
+  flex: none;
+  box-shadow: 0 1px 4px #0003;
+}
+.space .grant[aria-checked="false"] {
+  background: var(--sub);
+}
+.space .grant:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.space .danger {
+  color: #de647d;
+  margin: 10px 0;
+}
+.space textarea {
+  display: block;
+  width: 100%;
+  margin: 14px 0;
+  background: var(--bg);
+  padding: 12px;
+  border-radius: 12px;
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  max-height: 200px;
+  resize: vertical;
+}
+.space textarea:focus {
+  border-color: var(--accent);
+}
+.space .kinds {
+  gap: 3px;
+}
+.space .kinds button {
+  font-size: 13px;
+}
+.space input[type="file"],
+.space button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+footer button.destination {
+  font-size: 12px;
+  min-height: 28px;
+  padding: 0 6px;
+  color: var(--accent);
+}
+@media (max-width: 1020px) and (min-width: 731px) {
+  header nav button {
+    font-size: 12px;
+    padding: 0 7px;
+    gap: 4px;
+  }
+  header nav {
+    left: 46%;
+  }
+}
+@media (max-width: 730px) {
+  header nav button {
+    min-width: 22%;
+  }
+  .space .device {
+    gap: 8px;
+    padding: 14px;
+  }
+  .space .device strong {
+    font-size: 13px;
+  }
+  .space .subnav {
+    gap: 2px;
+  }
+  .space .device small {
+    font-size: 11px;
+  }
+  .space .card {
+    padding: 14px;
+  }
+  .space .subnav button {
+    padding: 0 5px;
+  }
+}

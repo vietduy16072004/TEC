@@ -1,0 +1,251 @@
+use cpal::{
+    traits::{DeviceTrait, HostTrait, StreamTrait},
+    Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+};
+use serde_json::{json, Value};
+use std::sync::{
+    mpsc::{self, Sender},
+    Arc, Mutex,
+};
+use std::time::Duration;
+#[derive(Default)]
+struct Samples {
+    pcm: Vec<f32>,
+    peak: f32,
+    rate: u32,
+    failed: bool,
+}
+struct Session {
+    data: Arc<Mutex<Samples>>,
+    quit: Sender<()>,
+}
+static MIC: Mutex<Option<Session>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn microphones() -> Result<Value, String> {
+    let host = cpal::default_host();
+    let default = host.default_input_device().and_then(|d| d.name().ok());
+    let names: Vec<_> = host
+        .input_devices()
+        .map_err(crate::error)?
+        .filter_map(|d| d.name().ok())
+        .collect();
+    Ok(json!({"default":default,"names":names}))
+}
+fn stream<T: SizedSample>(
+    device: &Device,
+    config: &StreamConfig,
+    data: Arc<Mutex<Samples>>,
+) -> Result<Stream, String>
+where
+    f32: FromSample<T>,
+{
+    let channels = config.channels as usize;
+    let errors = data.clone();
+    device
+        .build_input_stream(
+            config,
+            move |buffer: &[T], _| {
+                let Ok(mut samples) = data.lock() else { return };
+                let mut peak = 0f32;
+                for frame in buffer.chunks_exact(channels) {
+                    if samples.pcm.len() >= samples.rate as usize * 60 {
+                        break;
+                    }
+                    let sample =
+                        frame.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / channels as f32;
+                    peak = peak.max(sample.abs());
+                    samples.pcm.push(sample)
+                }
+                samples.peak = samples.peak.max(peak);
+            },
+            move |_| {
+                if let Ok(mut d) = errors.lock() {
+                    d.failed = true
+                }
+            },
+            None,
+        )
+        .map_err(|_| "MIC_ACCESS".into())
+}
+fn start(name: &str) -> Result<Session, String> {
+    let host = cpal::default_host();
+    let dev = if name.is_empty() {
+        host.default_input_device()
+    } else {
+        host.input_devices()
+            .map_err(crate::error)?
+            .find(|d| d.name().ok().as_deref() == Some(name))
+    }
+    .ok_or("MIC_DEVICE")?;
+    let cfg = dev.default_input_config().map_err(|_| "MIC_ACCESS")?;
+    let data = Arc::new(Mutex::new(Samples {
+        rate: cfg.sample_rate().0,
+        ..Default::default()
+    }));
+    let (quit, done) = mpsc::channel();
+    let (tx, rx) = mpsc::channel();
+    let thread_data = data.clone();
+    std::thread::spawn(move || {
+        let open = || -> Result<Stream, String> {
+            let config = cfg.config();
+            let s = match cfg.sample_format() {
+                SampleFormat::F32 => stream::<f32>(&dev, &config, thread_data.clone())?,
+                SampleFormat::I16 => stream::<i16>(&dev, &config, thread_data.clone())?,
+                SampleFormat::I32 => stream::<i32>(&dev, &config, thread_data.clone())?,
+                SampleFormat::U16 => stream::<u16>(&dev, &config, thread_data.clone())?,
+                _ => return Err("MIC_FORMAT".into()),
+            };
+            s.play().map_err(|_| "MIC_ACCESS")?;
+            Ok(s)
+        };
+        match open() {
+            Ok(s) => {
+                let _ = tx.send(Ok(()));
+                let _ = done.recv_timeout(Duration::from_secs(61));
+                drop(s);
+            }
+            Err(e) => {
+                let _ = tx.send(Err(e));
+            }
+        }
+    });
+    rx.recv_timeout(Duration::from_secs(5))
+        .map_err(|_| "MIC_ACCESS")??;
+    Ok(Session { data, quit })
+}
+fn convert(s: &Samples) -> Result<Vec<i16>, String> {
+    if s.failed || s.pcm.is_empty() {
+        return Err("MIC_ACCESS".into());
+    }
+    let rate = s.rate as usize;
+    if s.pcm.len() < rate / 4 {
+        return Err("MIC_SHORT".into());
+    }
+    let peak = s.pcm.iter().map(|x| x.abs()).fold(0f32, f32::max);
+    if peak < 0.002 {
+        return Err("MIC_SILENT".into());
+    }
+    let gain = (0.9 / peak).clamp(1., 16.);
+    let mut pcm = vec![0; 3200];
+    for i in 0..s.pcm.len() * 16000 / rate {
+        let a = i * rate / 16000;
+        let b = ((i + 1) * rate / 16000).max(a + 1);
+        let mono = s.pcm[a..b].iter().sum::<f32>() / (b - a) as f32;
+        pcm.push((mono * gain * 32767.) as i16);
+    }
+    pcm.resize((pcm.len() + 8000).max(24000), 0);
+    Ok(pcm)
+}
+fn operation(op: &str, device: &str) -> Result<(Value, Option<Vec<i16>>), String> {
+    let mut guard = MIC.lock().map_err(crate::error)?;
+    match op {
+        "start" => {
+            guard.take();
+            *guard = Some(start(device)?);
+        }
+        "poll" => {
+            let mut d = guard
+                .as_ref()
+                .ok_or("MIC_ACCESS")?
+                .data
+                .lock()
+                .map_err(crate::error)?;
+            if d.failed {
+                return Err("MIC_ACCESS".into());
+            }
+            let peak = std::mem::take(&mut d.peak);
+            return Ok((
+                json!({"level":(peak*3.).min(1.),"done":d.pcm.len()>=d.rate as usize*60}),
+                None,
+            ));
+        }
+        "preview" => {
+            let session = guard.as_ref().ok_or("MIC_ACCESS")?;
+            let samples = session.data.lock().map_err(crate::error)?;
+            return Ok((json!({}), Some(convert(&samples)?)));
+        }
+        "stop" | "cancel" => {
+            if let Some(session) = guard.take() {
+                let _ = session.quit.send(());
+                if op == "stop" {
+                    let samples = session.data.lock().map_err(crate::error)?;
+                    return Ok((json!({}), Some(convert(&samples)?)));
+                }
+            }
+        }
+        _ => return Err("Invalid operation".into()),
+    }
+    Ok((json!({}), None))
+}
+#[tauri::command]
+pub async fn capture(op: String, device: String, lang: String) -> Result<Value, String> {
+    let (v, pcm) = tauri::async_runtime::spawn_blocking(move || operation(&op, &device))
+        .await
+        .map_err(crate::error)??;
+    if let Some(data) = pcm {
+        return Ok(json!({"text":crate::transcribe(data,lang).await?}));
+    }
+    Ok(v)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "Opens the local default microphone briefly, discards all samples"]
+    fn device_stream() {
+        let session = start("").unwrap();
+        std::thread::sleep(Duration::from_millis(650));
+        session.quit.send(()).unwrap();
+        let s = session.data.lock().unwrap();
+        println!("Input frames: {}, rate: {}", s.pcm.len(), s.rate);
+        assert!(!s.failed && !s.pcm.is_empty());
+    }
+    #[test]
+    fn conversion() {
+        let mut s = Samples {
+            rate: 48000,
+            pcm: vec![0.; 48000],
+            ..Default::default()
+        };
+        assert!(convert(&s).is_err());
+        s.pcm[6000] = 0.04;
+        assert_eq!(convert(&s).unwrap().len(), 27200);
+    }
+    #[test]
+    fn inputs() {
+        let v = microphones().unwrap();
+        println!(
+            "Default input: {:?}, count {}",
+            v["default"],
+            v["names"].as_array().unwrap().len()
+        );
+    }
+    #[test]
+    #[ignore = "Requires prepared local voice pack and sample"]
+    fn offline_transcript() {
+        let sample = std::fs::read("target/test.wav").unwrap();
+        let offset = sample.windows(4).position(|v| v == b"data").unwrap() + 8;
+        let pcm = sample[offset..]
+            .chunks_exact(2)
+            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 32768.)
+            .collect();
+        let (quit, _receiver) = mpsc::channel();
+        *MIC.lock().unwrap() = Some(Session {
+            data: Arc::new(Mutex::new(Samples {
+                pcm,
+                rate: 16000,
+                ..Default::default()
+            })),
+            quit,
+        });
+        let text = tauri::async_runtime::block_on(capture("preview".into(), "".into(), "en".into())).unwrap();
+        println!("Preview while recording: {}", text["text"]);
+        assert!(text["text"].as_str().unwrap().to_lowercase().contains("calculator"));
+        assert!(operation("poll", "").is_ok());
+        let audio = operation("stop", "").unwrap().1.unwrap();
+        let text = tauri::async_runtime::block_on(crate::transcribe(audio, "en".into())).unwrap();
+        println!("Transcript: {text}");
+        assert!(text.to_lowercase().contains("calculator"));
+    }
+}

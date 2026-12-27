@@ -1,0 +1,45 @@
+name: tec-production
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tec_production
+      POSTGRES_USER: tec
+      POSTGRES_PASSWORD: ${TEC_PROD_PASSWORD:?Missing production database secret}
+    volumes:
+      - proddata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U tec -d tec_production"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  api:
+    build: ../cloud
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ./production/updates:/updates:ro
+    environment:
+      TEC_ENV: production
+      DATABASE_URL: postgres://tec:${TEC_PROD_PASSWORD}@db/tec_production
+      ORIGIN: https://${TEC_DOMAIN:?}
+      MAIL_FROM: ${MAIL_FROM:?}
+      MAIL_KEY: ${MAIL_KEY:?}
+      STRIPE_SECRET: ${STRIPE_SECRET:?}
+      STRIPE_WEBHOOK: ${STRIPE_WEBHOOK:?}
+      PRICE_PRO: ${PRICE_PRO:?}
+      PRICE_PREMIUM: ${PRICE_PREMIUM:?}
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy","reverse-proxy","--from","${TEC_DOMAIN:?}","--to","api:8080"]
+    ports: ["80:80","443:443"]
+    volumes: ["certs:/data"]
+volumes:
+  proddata:
+  certs:

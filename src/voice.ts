@@ -1,0 +1,231 @@
+import { invoke } from "@tauri-apps/api/core";
+type Frame = {
+  phase?: string;
+  level?: number;
+  done?: boolean;
+  error?: string;
+  text?: string;
+};
+const phone = /Android/i.test(navigator.userAgent);
+export const mobileAction = <T>(op: string, args: object = {}) =>
+  invoke<T>("phone", { op, args });
+export type Recording = { end: (cancel: boolean) => void };
+export async function record(
+  lang: string,
+  level: { current: number },
+  ready: (r: Recording) => void,
+  preview: (text: string, amp: number) => void,
+  processing: () => void,
+) {
+  const device = localStorage.tecMicrophone || "";
+  const call = (op: string) =>
+    phone
+      ? mobileAction<Frame>("voice", { op, lang })
+      : invoke<Frame>("capture", { op, device, lang });
+  let stop = false,
+    cancel = false,
+    exposed = false,
+    closed = false;
+  const end = (discard: boolean) => {
+    stop = true;
+    cancel = discard;
+  };
+  const hide = () => {
+    if (document.hidden && exposed) end(true);
+  };
+  document.addEventListener("visibilitychange", hide);
+  const started = Date.now();
+  let stopping = false;
+  let transcript = "";
+  let nextPreview = started + 850;
+  let inFlight = false;
+  let heard = false;
+  // Whisper can take longer than one poll. Keep stop and cancel responsive.
+  function updatePreview() {
+    if (phone || stopping || inFlight || !heard || Date.now() < nextPreview)
+      return;
+    inFlight = true;
+    heard = false;
+    nextPreview = Date.now() + 1250;
+    void call("preview")
+      .then((result) => {
+        if (!closed && !stop && !cancel && !stopping && result.text?.trim()) {
+          transcript = result.text;
+          preview(transcript, level.current);
+        }
+      })
+      .catch(() => {
+        // Silence or a short first syllable can be retried on the next phrase.
+      })
+      .finally(() => {
+        inFlight = false;
+      });
+  }
+  try {
+    let frame = await call("start");
+    for (;;) {
+      if (cancel) return "";
+      if (frame.error) throw Error(frame.error);
+      if (frame.phase === "done") {
+        closed = true;
+        return frame.text || "";
+      }
+      if (frame.phase === "processing") {
+        processing();
+      } else if (
+        !exposed &&
+        (!phone || frame.phase === "listening" || frame.phase === "starting")
+      ) {
+        if (document.hidden) return "";
+        exposed = true;
+        ready({ end });
+      }
+      level.current = frame.level || 0;
+      if (frame.text?.trim()) transcript = frame.text;
+      if (level.current >= 0.006) heard = true;
+      preview(transcript, level.current);
+      if (!stop && !frame.done) updatePreview();
+      if (Date.now() - started > 70000) throw Error("MIC_TIMEOUT");
+      if (!stopping && (stop || frame.done || Date.now() - started >= 60000)) {
+        stopping = true;
+        processing();
+        frame = await call("stop");
+        if (!phone) {
+          closed = true;
+          return frame.text || "";
+        }
+        stop = false;
+      }
+      await new Promise((r) => setTimeout(r, 95));
+      frame = await call("poll");
+    }
+  } finally {
+    closed = true;
+    document.removeEventListener("visibilitychange", hide);
+    level.current = 0;
+    if (!closed) await call("cancel").catch(() => {});
+  }
+}
+const notices: Record<string, [string, string]> = {
+  MIC_ACCESS: [
+    "Check microphone access and close other recording apps.",
+    "Kiểm tra quyền micrô và đóng ứng dụng đang ghi âm.",
+  ],
+  MIC_TIMEOUT: [
+    "No speech detected. Please speak again.",
+    "Chưa nghe rõ. Hãy nói lại.",
+  ],
+  MIC_DENIED: [
+    "Allow microphone access in TEC permissions.",
+    "Hãy cấp quyền micrô cho TEC.",
+  ],
+  MIC_SERVICE: [
+    "Enable or update your Android speech service.",
+    "Bật hoặc cập nhật dịch vụ nhận dạng giọng nói Android.",
+  ],
+  MIC_NETWORK: [
+    "Check your connection or download the speech pack.",
+    "Kiểm tra mạng hoặc tải gói nhận dạng giọng nói.",
+  ],
+  MIC_LANGUAGE: [
+    "Install the speech pack or switch TEC language.",
+    "Cài gói nhận dạng hoặc đổi ngôn ngữ TEC.",
+  ],
+  MIC_PAUSED: ["Microphone paused.", "Đã dừng micrô."],
+  MIC_SHORT: ["Speak for at least one second.", "Hãy nói ít nhất một giây."],
+  MIC_SILENT: [
+    "No sound. Select your microphone in Settings.",
+    "Không có âm thanh. Hãy chọn micrô trong Cài đặt.",
+  ],
+  MIC_DEVICE: [
+    "Choose an available microphone in Settings.",
+    "Chọn micrô khả dụng trong Cài đặt.",
+  ],
+  MIC_FORMAT: [
+    "Unsupported microphone format. Choose another input.",
+    "Định dạng âm thanh không hỗ trợ. Hãy chọn micrô khác.",
+  ],
+  "No speech detected.": [
+    "No speech detected. Please try again.",
+    "Chưa nghe rõ. Hãy thử lại.",
+  ],
+  "Speech recognition failed.": [
+    "Could not transcribe this recording.",
+    "Không thể chuyển bản ghi thành văn bản.",
+  ],
+  APP_CATALOG: [
+    "Could not read installed apps.",
+    "Không đọc được danh sách ứng dụng.",
+  ],
+  SPOTIFY_ACCESS: [
+    "Open TEC Settings → Spotify controls and enable TEC in Android Accessibility.",
+    "Vào Cài đặt TEC → Điều khiển Spotify và bật TEC trong Trợ năng Android.",
+  ],
+  SPOTIFY_INSTALL: [
+    "Install Spotify on this phone first.",
+    "Hãy cài Spotify trên điện thoại này trước.",
+  ],
+  SPOTIFY_UNAVAILABLE: [
+    "Open Spotify and make the player or playlist visible, then retry.",
+    "Mở Spotify và hiển thị trình phát hoặc playlist rồi thử lại.",
+  ],
+  SPOTIFY_BUSY: [
+    "Wait for the previous Spotify command.",
+    "Hãy đợi lệnh Spotify trước hoàn tất.",
+  ],
+  PLAYLIST_PAGE: [
+    "Open a Spotify playlist or specify its name.",
+    "Hãy mở một playlist trên Spotify hoặc nói rõ tên playlist.",
+  ],
+  PLAYER_MISSING: [
+    "Spotify playback controls are unavailable. Open the player and try again.",
+    "Không thấy nút điều khiển Spotify. Hãy mở trình phát và thử lại.",
+  ],
+  PLAYER_AMBIGUOUS: [
+    "Multiple matching controls. Open the playlist and try again.",
+    "Có nhiều nút trùng tên. Hãy mở playlist rồi thử lại.",
+  ],
+  PLAYER_DISABLED: [
+    "This control is currently unavailable in Spotify.",
+    "Spotify đang vô hiệu hóa nút này.",
+  ],
+  WINDOW_MISSING: [
+    "No matching window is open.",
+    "Không tìm thấy cửa sổ ứng dụng đang mở.",
+  ],
+  WINDOW_DENIED: [
+    "Windows blocked the close request.",
+    "Windows đã chặn yêu cầu đóng cửa sổ.",
+  ],
+  SPOTIFY_MISSING: [
+    "Open Spotify, then try again.",
+    "Hãy mở Spotify rồi thử lại.",
+  ],
+  LIBRARY_MISSING: [
+    "Expand Your Library in Spotify, then try again.",
+    "Hãy mở rộng Thư viện trong Spotify rồi thử lại.",
+  ],
+  PLAYLIST_MISSING: [
+    "Playlist not visible. Check its name and the library filters.",
+    "Không thấy playlist. Hãy kiểm tra tên và bộ lọc trong thư viện Spotify.",
+  ],
+  PLAYLIST_DUPLICATE: [
+    "Multiple playlists have that name. Narrow the list in Spotify.",
+    "Có nhiều playlist trùng tên. Hãy lọc thư viện Spotify trước.",
+  ],
+  APP_MISSING: [
+    "App not found. Check the name under Open an app.",
+    "Không tìm thấy ứng dụng. Kiểm tra tên trong Mở ứng dụng.",
+  ],
+};
+export function notice(e: unknown, vi: boolean) {
+  const s = String(e).replace(/^Error: /, "");
+  if (s.includes("APP_MULTIPLE:"))
+    return (
+      (vi
+        ? "Có nhiều ứng dụng trùng tên. Hãy nhập tên đầy đủ. "
+        : "Use the full app name. ") + s.split("APP_MULTIPLE:")[1]
+    );
+  const key = Object.keys(notices).find((k) => s.includes(k));
+  return key ? notices[key][vi ? 1 : 0] : s;
+}
