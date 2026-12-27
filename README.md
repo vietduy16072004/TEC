@@ -1,6 +1,10 @@
-# TEC
+<h1 align="center">
+  <img src="design/brand-01/TEC-Wordmark.svg" width="260" alt="TEC">
+</h1>
 
-**A personal AI agent for Windows and Android.** Speak in English or Vietnamese to create text, open apps, search the web and control Spotify. Pair your phone with a Windows PC to send supported commands over your network.
+<p align="center"><strong>A personal AI agent for Windows and Android.</strong></p>
+
+Speak in English or Vietnamese to create text, open apps, search the web and control Spotify. Pair your phone with a Windows PC to send supported commands over your network.
 
 [Android downloads](https://github.com/vietduy16072004/TEC/releases/latest) · [GitHub Actions](https://github.com/vietduy16072004/TEC/actions)
 
