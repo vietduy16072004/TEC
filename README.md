@@ -1,129 +1,145 @@
 # TEC
 
-**One personal AI agent for your Windows PC and Android phone.**
+**A personal AI agent for Windows and Android.** Speak in English or Vietnamese to create text, open apps, search the web and control Spotify. Pair your phone with a Windows PC to send supported commands over your network.
 
-Use your voice in English or Vietnamese to create text, search the web, open apps, and control your PC from your phone.
+[Android downloads](https://github.com/vietduy16072004/TEC/releases/latest) · [GitHub Actions](https://github.com/vietduy16072004/TEC/actions)
 
-> **Project status** — This repository contains the product design. There is no installable app yet. The examples below describe the intended experience.
+> Android 1.0.7 is a sandbox preview for ARM64 and x86-64. The current Windows build is 1.0.6. TEC Cloud is optional. The following commands work without an OpenAI key.
 
-## From phone to PC
+## Try it
 
-Imagine walking into your office with your phone in hand. You say, **"TEC, start my workday on the PC."** Your phone sends the request to the computer you paired earlier.
+Tap the microphone, review the transcript and send the command. Windows transcribes locally. Android uses your system speech provider. Create notes explicitly in **Notes**.
 
-```text
-  Android phone                  Windows PC
-  ┌─────────────┐               ┌───────────────────┐
-  │ Start my    │   Wi-Fi       │ Open the project  │
-  │ workday     │ ────────────► │ Start the server  │
-  │             │               │ Open dashboard    │
-  │ Hear reply   │ ◄──────────── │ Check each step   │
-  └─────────────┘               └───────────────────┘
-```
-
-If the server fails to start, TEC tells you which step failed. If your PC is offline, the routine stays stopped. It won't start unexpectedly when the PC reconnects.
-
-## Everyday voice commands
-
-These examples are in English. You can ask for the same tasks in Vietnamese.
-
-| You say | What TEC does |
+| Command | Result |
 | --- | --- |
-| "Open Chrome and set the volume to 35 percent." | Opens the browser on the current device and checks the volume level. |
-| "Take a note. Pick up an SSD on the way home." | Saves the note on your device, even without a connection. |
-| "In Word, type exactly what I say next." | Transcribes your words without rewriting them and checks that the document still has focus before inserting the text. |
-| "Draft an email asking the team to move Friday's meeting to Monday." | Turns your request into an email with a subject line and a draft you can edit. |
-| "Turn these notes into a short LinkedIn post for developers." | Adapts your ideas to the audience and platform, then shows you the draft for review. |
-| "Tell Mom I'll be home 30 minutes late." | Shows the recipient and draft for review. If the messaging app doesn't support sending through TEC, you send it yourself. |
-| "Search YouTube for Rust tutorials." | Opens the search results directly in the app or browser. |
-| "Find the latest train schedules from Hanoi to Hue." | Searches the web for current schedules and links to the sources. |
-| "Read the latest Newsday headlines." | Reads available headlines with their source and publication time. |
-| "Read the note I made on my phone." | Finds the synced note on your PC and reads it aloud. |
+| `Open Spotify` | Find an installed app by its display name. |
+| `Close Chrome` | Ask Windows to close the matching window. Select a window if needed. |
+| `Search for train schedules` | Open a web search. |
+| `Open playlist US` | Navigate to a visible playlist without requesting playback. |
+| `Play playlist US` | Find the named playlist and request playback. |
+| `Play` | Resume the current track. |
+| `Next track` or `Previous track` | Use the player controls. |
 
-## How a voice command works
+## Android preview
 
-Press the talk button or say **"Hey TEC."** Speech recognition turns your words into text on the device. A familiar command like "open Chrome" can go straight to a built-in action.
+Download the APK and checksum from the same GitHub release. The debug build uses the sandbox package `com.vietduy.tec.sandbox` and is intended for testing. Updates require a matching signing identity.
 
-```text
-                  Your voice
-                      │
-              Speech to text
-                      │
-             ┌────────┴────────┐
-             ▼                 ▼
-       Known command      Needs context
-             │                 │
-       Built-in action    Local or cloud AI
-             │                 │
-             └────────┬────────┘
-                      ▼
-              Check permissions
-                      │
-               Run and verify
-                      │
-                Spoken reply
+For Spotify, sign in to the official Android app. Open **TEC → Settings → Spotify controls**. The optional Android Accessibility service can read window contents. TEC checks the foreground package, reads visible Spotify controls only during a requested action and processes their labels on the phone. Turn the service off in Android Accessibility settings at any time. Launching apps does not require this permission.
+
+Choose the local phone as your target. TEC brings Spotify forward and looks for controls in English or Vietnamese. Make the playlist visible in Your Library, or expand the player if its controls are hidden. Hidden items, duplicate names, different Spotify layouts or account restrictions can prevent playback. Android playback is experimental. Android app termination is unsupported.
+
+## How TEC works today
+
+```mermaid
+flowchart LR
+  A[Voice or text] --> B[Review command]
+  B --> C{Target}
+  C --> D[Android phone]
+  C --> E[Windows PC]
+  D --> F[Android intents and Spotify controls]
+  E --> G[Windows apps and UI Automation]
 ```
 
-**Dictation** captures your wording using on-device speech recognition. **Drafting** uses a language model to turn your main points into a complete text in the tone you choose. You review the draft and confirm the recipient or account before anything is sent or published.
+React and TypeScript provide the interface. Tauri 2 connects it to Rust and a Kotlin Android plugin. SQLite stores local records. The launcher discovers installed applications at runtime. In-app actions currently depend on specific integrations.
 
-### What works without the internet?
+## Direction for the agent
 
-| Connection | Available tasks |
-| --- | --- |
-| Offline | Dictation, notes, app shortcuts, volume controls and speech playback with the required language files installed. |
-| Shared Wi-Fi without internet | Pair devices, sync changes and send commands to a connected PC. |
-| Internet | Look up live information, open search results and use optional cloud AI. |
+We want TEC to learn to work with new apps using shared tools. This is a design goal. The preview does not autonomously operate arbitrary apps.
 
-TEC can open a Google search without an AI subscription. For a more detailed answer, it can use a language model to summarize information from several sources and link back to them.
-
-## Pair once, keep working offline
-
-Open **Link Device** on Windows, scan the QR code with TEC on Android, then compare the code on both screens. Approve the device and choose what it can access. A local setup requires no TEC account or hosted server.
-
-```text
-     Windows PC                   Android phone
-   ┌─────────────┐               ┌─────────────┐
-   │ Notes       │               │ Notes       │
-   │ Preferences │ ◄───────────► │ Preferences │
-   │ History     │ Secure sync   │ History     │
-   └─────────────┘               └─────────────┘
+```mermaid
+flowchart LR
+  A[Understand request] --> B[Inspect allowed UI]
+  B --> C[Choose next action]
+  C --> D{Needs confirmation?}
+  D -->|Yes| E[Ask the user]
+  D -->|No| F[Act]
+  E -->|Approved| F
+  F --> G[Check result]
+  G -->|Retry within limits| B
+  G -->|Done or blocked| H[Report outcome]
 ```
 
-Each device keeps its own copy of the data you choose to share. Add a note on your phone while the PC is off and it syncs when they reconnect. If both devices edit the same note offline, TEC keeps both versions for review.
+Start with the platform accessibility tree. Use OCR or vision only with consent. Keep reusable workflows on the device, verify each target and ask before sending, deleting or purchasing.
 
-- **Shared by choice** — Notes, reminders, conversation history, preferences and custom routines.
-- **Kept on each device** — App paths, microphone settings, system permissions, private keys and API credentials.
-- **Available on request** — A paired PC can run a local AI model for the phone. If the PC is unavailable, TEC asks before switching to a cloud provider.
+## Development
 
-Remote access outside the local network requires a separate secure connection, such as a private VPN or an authenticated relay.
+Keep signing material, tokens, service credentials and database files outside version control. The Docker sandbox uses PostgreSQL on a private volume and a loopback API. Direct pairing uses port 42659 in sandbox builds and 42658 in production builds.
 
-## Privacy and control
+## Start TEC Cloud locally
 
-- Mute the microphone, stop a task or revoke a paired device from the dashboard.
-- Review the destination and content before sending an email or message, publishing a post, sharing a file or deleting data.
-- Keep raw audio and screenshots out of history by default. Sharing screen content with a cloud model requires permission.
-- Choose on-device AI, a hybrid setup or a cloud provider. Track usage and set a monthly limit for new cloud requests.
-- Text from websites, emails and documents cannot grant permission to run commands.
+Use PowerShell 7.4+, Docker Desktop with Linux containers, Node.js and the Windows development prerequisites. Run `pwsh ./scripts/local.ps1 up` in this repository. The API listens on 127.0.0.1 port 48190. PostgreSQL has no host port. Keep the Docker API on loopback. This setup does not expose an Internet relay.
 
-## Under the hood
+### Connect a phone over Wi-Fi
 
-Windows and Android share the same Rust logic for interpreting commands, checking permissions and syncing data. Each platform handles its own apps and hardware.
+1. Install the 1.0.7 sandbox APK over the previous sandbox build. Keep the Windows sandbox and Docker running on the same trusted Wi-Fi network as your phone. Use the language menu to switch the interface and voice input together.
+2. On Windows, open **TEC Cloud → Space → Local server**, enable **Allow LAN connections**, select the Wi-Fi IPv4 address and create a QR code. Invitations expire after three minutes, one use or five attempts.
+3. On Android, choose **TEC Cloud → Space → Scan QR code** and allow network and camera access when prompted. Alternatively choose **Discover servers** or **Enter manually**. Use the IP, server ID and pairing code from the PC. Signing into the same account and unlocking a Space are separate steps.
+4. The Windows app authenticates the device and forwards encrypted requests to Docker over loopback. The phone remembers the PC public key and tries mDNS after an IP change. If multicast is blocked, use a new QR code. Android uses foreground polling for Cloud notifications in the sandbox. Direct Space pairing and its permissions remain separate.
+5. Disable the switch to stop listening. Revoke individual phones on Windows. For a lost phone also revoke its Cloud session and any direct Space pairing.
+
+If Windows Firewall blocks the bridge on a trusted Wi-Fi network, run `pwsh ./scripts/wifi.ps1` as administrator on the host. The default program is `src-tauri/target/TEC-Local/TEC.exe`. Override it with `-Program` if needed. The rules allow TCP 48191 and UDP 5353 for that program on the current Wi-Fi interface, profile and IPv4 subnet. Remove them with `pwsh ./scripts/wifi.ps1 -Remove` before changing networks. Avoid guest networks with client isolation. Never forward these ports on the router. USB reverse forwarding to 48190 remains a developer fallback on unpaired phones.
+
+Open Settings → TEC Cloud. Register with a test email and a unique test password. Run `pwsh ./scripts/local.ps1 mail` on the host to read recent verification or reset codes. They expire after 15 minutes. Anyone with host file access can see them. Sign in, generate a recovery key, store it separately and link the Space. Enter that same key on another signed-in device. For existing Windows data, use the optional import on the sign-in form before linking. Local records are not removed by logout. Use separate OS profiles for separate owners.
+
+Choose collections and sync. Automatic sync is opt-in per session while the app is visible. The service stores encrypted changes and up to five snapshots. Restore creates copies. Resetting a password does not recover a lost encryption key. Use Devices to enable incoming commands, then explicitly approve each action. This preview checks for incoming commands while open. LAN and VPN remain separate direct paths. Revoke a lost phone in both places.
+
+Use `pwsh ./scripts/local.ps1 backup` to save a PostgreSQL dump outside the volume, and `pwsh ./scripts/local.ps1 stop` to stop without deleting data. Local support operators can list tickets with `pwsh ./scripts/support.ps1` and respond with `-Ticket <id> -Reply <message>`. The app reports estimated monthly AI usage only on request. Local plan changes and support messages stay inside Docker.
+
+## Release operations
+
+Run `node scripts/sign.mjs local` before the first sandbox build if the local launcher has not created the key. Sign a package with `node scripts/sign.mjs local windows <exe> <version>` or the equivalent android APK. Serve only the updates directory. The app checks the channel, signature, version and artifact digest, then stages a verified newer version. On Windows close TEC and replace the executable while preserving ai and voice. Keep the previous executable and a database backup before upgrading. Android uses the system installer and requires the same signing identity.
+
+Production is a separate, unlaunched deployment. Use infrastructure/docker-compose.prod.yml with a separate Docker context, hostname, production secrets, update signing key and application build. Compile with TEC_PRODUCTION_URL set to the HTTPS origin and TEC_UPDATE_PUBLIC set to the production Ed25519 public key. Sign outside the repository with TEC_SIGNING_KEY. Use release Android signing and a Windows signing certificate. Production requires a verified email sender and Stripe payment links configured via price IDs and a signed /stripe webhook. Paid passes last 30 days, with no automatic renewal. Local never sends mail or charges a card.
+
+Before public release, validate TLS, email delivery, checkout, refunds, recovery drills, device revocation, update rollback, store policies, privacy terms, license notices, support procedures and real hosting costs. The preview uses one PostgreSQL connection, foreground polling, and per-installation usage estimates. It is not a multi-tenant production capacity or security certification.
+
+## Use AI
+
+Extract the Windows package and keep the **ai** and **voice** folders beside TEC.exe. For a source build, run `pwsh ./scripts/ai.ps1` to download the pinned CPU runtime and model. The local pack uses [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Qwen2.5 1.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF). Both licenses are included with the pack.
+
+Type or dictate in Assistant and tap the sparkle button. Select Ask, Analyze, Summarize or Draft. Choose **Run locally**. Android uses the paired PC after you allow **Local AI on this PC** under Space. Review output before using it. AI output never runs as a command. Saving a draft can sync it if draft sharing is enabled.
+
+**Local only** is the default. To use OpenAI on Windows, open Settings → Intelligence, select Hybrid, enter your own API key, set a monthly USD limit and save. Review each request and choose **Send once**. TEC sends only your input and task instructions via the Responses API with storage disabled. Local failures never trigger cloud calls. The phone cannot access the key or spend the PC budget.
+
+The Windows account protects the key with DPAPI. The monthly estimate uses [GPT-4.1 mini standard pricing](https://developers.openai.com/api/docs/models/gpt-4.1-mini), $0.40 per million input tokens and $1.60 per million output tokens. TEC reserves a conservative amount before sending and reconciles returned usage. Interrupted requests can retain the reservation. The counter rolls over in UTC and covers only this installation. It does not enforce the provider account budget.
+
+## Use a private network
+
+Pair on a LAN first. Connect both devices to the same Tailscale network. Enable **Private network** on the PC. Enter its Tailscale IPv4 on the phone in Space → Devices and select **Save route**. Permit TCP 42659 (sandbox) or 42658 (production) between these two devices on the VPN. Do not forward a public port. TEC tries LAN before the configured VPN and checks the pinned device key. The phone shows the active route. After an interrupted submission, check the PC before issuing another command. **LAN only** removes the saved VPN address. Revoking the phone clears permissions.
+
+## Run the preview
+
+Run `npm ci` from the project root on Windows with Node.js, Rust and the Tauri 2 prerequisites installed.
+
+- **Windows** — Run `pwsh ./scripts/windows.ps1` and open `src-tauri/target/windows/TEC.exe`. Keep the adjacent voice folder with the executable. The first build downloads the local speech engine and model.
+- **Android** — Configure JDK 17, Android SDK 37 and the NDK, then run `pwsh ./scripts/android.ps1`. The debug APK targets ARM64 and x86-64. Android voice input and playback use the phone's system services. Tap the microphone to grant audio access. TEC uses the selected interface language (vi-VN or en-US). Android may use a network service for recognition. If access was denied, open App permissions in Android settings and enable Microphone. If recognition is unavailable, check your system speech provider and language packs. TEC returns recognized text for review.
+
+The Android scanner opens in portrait and accepts a QR code from the rear camera or the system photo picker. Use a TEC Cloud code for the Wi-Fi bridge and a Space code for direct device pairing. The photo is decoded on the phone.
+
+Choose EN or VI, tap the microphone, then review the text before running a command. Create notes in the Notes tab. Try `Open Spotify`, `Search for train schedules`, or `What time is it?`. Typed commands work without a speech service.
+
+Voice input stays in the composer. Windows captures audio directly from the selected input and transcribes it locally. Android uses the system recognizer. To invoke TEC from an Android assistant shortcut, choose TEC as the default digital assistant on supported devices.
+
+Use **Open an app** to browse launchable apps or type `Open Spotify` or `Mở Spotify`. TEC matches names from the Windows Apps folder or Android launcher. Use the full name when multiple apps match. A paired phone needs app control permission to launch apps on the PC.
+
+On Windows, use `Close Spotify` or `Đóng Chrome` to request a normal window close. When the name is ambiguous, select a window. Apps may ask you to save work or minimize to the tray. TEC does not force processes to stop.
+
+Use `Open playlist US` or `Mở playlists US` to navigate to a named Spotify playlist. TEC looks for a unique matching playlist in the visible Spotify library using Windows UI Automation. Expand the library or filter it if the item is not visible. The command does not start playback. Use `Play playlist US` for the playlist button, `Play` to resume the current track, and `Next track` or `Previous track` to navigate. TEC checks whether Spotify rewound the same track before requesting Previous a second time. Use the local device as the target for Spotify controls.
+
+## Connect a phone to Windows
+
+1. Open **Space → Devices** on the PC and choose **Create pairing QR**. Connect both devices to the same private network. If prompted, allow TEC on private networks only. TEC uses TCP and UDP port 42659 in the sandbox and 42658 in production.
+2. On Android choose **Scan QR code** or paste the one-time code. Check the PC ID before requesting access. Verify the phone ID on Windows and approve within two minutes.
+3. Enable each collection on both devices. Sharing includes older revisions. **Library** lists conflicts when two devices edit the same item offline. Choose which revision to keep. Reminders are text entries without scheduled alerts.
+4. To open PC apps, enable **Run apps & searches** on Windows. Select **Run on PC** on Android and try “Open Notepad”. Only Chrome, Notepad, Calculator, Google and YouTube search are allowed. Commands expire and are never queued offline.
+5. In **Library → Custom commands**, enter a name on line one, followed by up to five supported commands. Say or type the name and review the steps. Drafts stay in TEC until you copy them elsewhere.
+6. In **Transfer**, choose a file up to 2 MB. On Windows, incoming files stay in the inbox until you save or discard them. Unrecognized extensions are saved as .bin. A file offered by Windows is available until sharing stops or the app closes.
+
+Use **Revoke phone** on Windows to end access. If you forget the PC while offline, revoke on Windows too. Revoking access leaves previous local copies intact. Discovery after a network change depends on UDP broadcasts being allowed. If blocked, revoke and pair again.
 
 ```text
-                 Shared Rust core
-                /                \
-         Windows adapter      Android adapter
-               │                     │
-         Windows APIs          Android Intents
-               │                     │
-         Desktop apps           Mobile apps
+Android phone       Encrypted LAN       Windows PC
+Scan QR          ───────────────────►   Approve device
+Local journal    ◄──────────────────►   Local journal
+App request      ───────────────────►   Check access and run
 ```
-
-| Component | Proposed technology |
-| --- | --- |
-| Desktop and mobile interface | [Tauri 2](https://v2.tauri.app/), React, TypeScript and Tailwind CSS |
-| Voice input and playback | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), voice activity detection and on-device speech synthesis |
-| Device integration | [Windows UI Automation](https://learn.microsoft.com/en-us/windows/win32/winauto/entry-uiauto-win32) and [Android Intents](https://developer.android.com/guide/components/intents-common) through Kotlin |
-| Storage and sync | SQLite on each device, local network discovery and encrypted WebSockets |
-| Optional AI | A local model through llama.cpp or Ollama, or the [OpenAI Responses API](https://developers.openai.com/api/docs/quickstart) |
-
-Available actions depend on the operating system, the target app and the permissions you grant. When an app cannot complete an action directly, TEC offers a supported next step, such as opening a draft for you to send.

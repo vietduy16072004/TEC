@@ -1,0 +1,71 @@
+.intelligence strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.intelligence label,
+.space .vpn label {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 14px 0;
+}
+.intelligence input,
+.space .vpn input {
+  width: 100%;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.intelligence input:focus,
+.space .vpn input:focus {
+  border-color: var(--accent);
+}
+.intelligence textarea {
+  min-height: 120px;
+  max-height: 36vh;
+  resize: vertical;
+}
+.intelligence .row,
+.space .vpn .row {
+  margin-top: 14px;
+}
+.intelligence .device button {
+  margin-left: auto;
+}
+.intelligence blockquote {
+  border-left: 2px solid var(--accent);
+  margin: 16px 0;
+  padding-left: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.composer .ai-open {
+  background: var(--hi);
+  color: var(--accent);
+  padding: 0 9px;
+}
+.composer .ai-open svg {
+  width: 17px;
+}
+@media (max-width: 540px) {
+  .composer .ai-open span {
+    display: none;
+  }
+  .composer .ai-open {
+    padding: 0 5px;
+  }
+  .composer {
+    gap: 4px;
+  }
+  .composer button:not(.mic, .send) {
+    padding: 0 4px;
+  }
+  .intelligence .subnav button {
+    font-size: 12px;
+    padding: 0 3px;
+  }
+}
