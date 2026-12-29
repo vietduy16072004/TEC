@@ -10,7 +10,7 @@ Use English or Vietnamese to launch apps, control music and work with visible co
 
 ## Install the 3.9.8 sandbox preview
 
-Compare each download with its matching `.sha256` file using `Get-FileHash <file> -Algorithm SHA256`. These are evaluation builds. Back up local data before upgrading.
+Run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the SHA-256 value beside the download on GitHub. These are evaluation builds. Back up local data before upgrading.
 
 | Download | Getting started |
 | --- | --- |
@@ -46,7 +46,7 @@ Local scanning works without an API key. Sending a Vision request shares the pro
 
 ## Android preview
 
-Download the APK and checksum from the same GitHub release. The debug build uses the sandbox package `com.vietduy.tec.sandbox` and is intended for testing. Updates require a matching signing identity.
+Download the APK from GitHub Releases. The debug build uses the sandbox package `com.vietduy.tec.sandbox` and is intended for testing. Updates require a matching signing identity.
 
 For Spotify, sign in to the official Android app. Open **TEC → Settings → App and web controls**. The optional Android Accessibility service can read window contents. On request it can read labels, tap controls and fill fields in the selected app or site. Turn the service off in Android Accessibility settings at any time. Launching apps does not require this permission.
 

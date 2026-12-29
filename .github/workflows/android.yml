@@ -25,8 +25,9 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           apk="TEC-${TAG#v}-Android.apk"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$apk" --pattern "$apk.sha256"
-          expected=$(cut -d ' ' -f1 "$apk.sha256")
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$apk"
+          expected=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq -er --arg apk "$apk" '.assets[] | select(.name == $apk) | .digest | select(startswith("sha256:")) | ltrimstr("sha256:")')
           [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
           echo "$expected  $apk" | sha256sum --check -
           unzip -tq "$apk"
@@ -39,9 +40,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TEC-Android-${{ inputs.tag || github.event.release.tag_name }}
-          path: |
-            TEC-*-Android.apk
-            TEC-*-Android.apk.sha256
+          path: TEC-*-Android.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
