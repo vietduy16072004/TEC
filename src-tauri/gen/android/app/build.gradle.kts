@@ -14,7 +14,19 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// The system can create a voice session without starting Tauri or an Activity.
+val panelAssets = layout.buildDirectory.dir("generated/voicePanel")
+val bundlePanel = tasks.register<Exec>("bundleVoicePanel") {
+    workingDir = file("../../../..")
+    inputs.files("../../../../src/assistantPanel.ts", "../../../../src/SendIcon.tsx", "../../../../src/commands.ts", "../../../../src/transcript.ts")
+    outputs.dir(panelAssets)
+    commandLine("node", "-e", "require('esbuild').buildSync({entryPoints:['src/assistantPanel.ts'],bundle:true,minify:true,outfile:process.argv[1]})",
+        panelAssets.get().file("assistant.js").asFile.absolutePath)
+}
+tasks.named("preBuild").configure { dependsOn(bundlePanel) }
+
 android {
+    sourceSets.getByName("main").assets.srcDir(panelAssets.get().asFile)
     compileSdk = 37
     namespace = "com.vietduy.tec"
     defaultConfig {

@@ -73,6 +73,21 @@ pub fn append(db: &Connection, c: &Change) -> Result<()> {
  }}
     Ok(())
 }
+// Stable event IDs make retries safe if the activity closes before clearing the queue.
+pub fn panel_history(db: &Connection, ms: i64, body: String) -> Result<()> {
+    let origin = pref(db, "device")?;
+    let eid = format!("panel-{origin}-{ms}");
+    append(db, &Change {
+        object: eid.clone(),
+        eid,
+        kind: "history".into(),
+        body: Some(body),
+        created: ms / 1000,
+        origin,
+        parents: vec![],
+    })
+}
+
 // Write syncable deletions in one transaction, including history beyond the UI limit.
 pub fn delete_history(db: &Connection, ids: Option<Vec<i64>>) -> Result<()> {
     let tx = db.unchecked_transaction()?;
@@ -102,6 +117,21 @@ pub fn delete_history(db: &Connection, ids: Option<Vec<i64>>) -> Result<()> {
     }
     tx.commit()?;
     Ok(())
+}
+
+#[test]
+fn assistant_history_retry_preserves_original_time() {
+    let db = Connection::open_in_memory().unwrap();
+    init(&db).unwrap();
+    for _ in 0..2 {
+        panel_history(&db, 1800000000123, "Open Clock".into()).unwrap();
+    }
+    let rows = records(&db, "history", None, None, None, false).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["created"], 1800000000);
+    delete_history(&db, None).unwrap();
+    panel_history(&db, 1800000000123, "Open Clock".into()).unwrap();
+    assert_eq!(records(&db, "history", None, None, None, false).unwrap(), json!([]));
 }
 
 #[test]

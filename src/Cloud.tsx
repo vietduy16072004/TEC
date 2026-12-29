@@ -1,10 +1,10 @@
+import { SendIcon } from "./SendIcon";
 import { useT } from "./i18n";
 import React, { useEffect, useState, useRef } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   Cloud,
   ShieldCheck,
-  ArrowUpRight,
   HardDrive,
   RefreshCw,
   LockKeyhole,
@@ -863,7 +863,7 @@ export function CloudPanel({
                     })
                   }
                 >
-                  {tr("Request action")} <ArrowUpRight size={16} />
+                  <SendIcon /> {tr("Request action")}
                 </button>{" "}
                 {tr(result)}
               </div>

@@ -1,3 +1,4 @@
+import { SendIcon } from "./SendIcon";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { matchVision, type Item } from "./tasks";
@@ -160,6 +161,7 @@ export function VisionPanel({
           {t("Đặt lại", "Reset")}
         </button>
         <button className="auto" disabled={waiting || !frame} onClick={send}>
+          {!waiting && <SendIcon />}
           {waiting ? "…" : t("Gửi OpenAI một lần", "Send once to OpenAI")}
         </button>
       </div>

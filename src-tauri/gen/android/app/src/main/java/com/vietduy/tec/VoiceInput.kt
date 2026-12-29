@@ -27,7 +27,7 @@ internal fun ComponentActivity.appPermissions() {
     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
 }
 
-class InlineSpeech(private val host:MainActivity) {
+class InlineSpeech(private val host:android.content.Context) {
     private var engine:SpeechRecognizer?=null
     private var phase="idle"
     private var transcript=""
@@ -55,7 +55,7 @@ class InlineSpeech(private val host:MainActivity) {
         }
     }
     fun background(){
-        if(engine!=null) fail("MIC_PAUSED")
+        if(engine!=null || phase=="permission") fail("MIC_PAUSED")
     }
     private var appHints=false
     fun command(op:String,locale:String,hints:Boolean):JSObject {
@@ -69,10 +69,10 @@ class InlineSpeech(private val host:MainActivity) {
                 lang=if(locale=="en-US" && system.language=="en" && system.country.isNotBlank()) system.toLanguageTag() else locale
                 appHints=hints
                 if(host.checkSelfPermission(RECORD_AUDIO)==PERMISSION_GRANTED) listen()
-                else {
+                else if(host is MainActivity) {
                     phase="permission"
                     host.microphonePermission.launch(RECORD_AUDIO)
-                }
+                } else fail("MIC_DENIED")
             }
             "stop" -> if(phase=="listening" || phase=="starting"){
                 phase="processing"

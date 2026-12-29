@@ -118,10 +118,8 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
         }
     }
 
-    private fun launchers()=host.packageManager.queryIntentActivities(
-        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0
-    ).filter{it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName!=host.packageName}
-    private fun component(info:android.content.pm.ResolveInfo)=android.content.ComponentName(info.activityInfo.packageName,info.activityInfo.name)
+    private fun launchers()=launcherApps(host)
+    private fun component(info:android.content.pm.ResolveInfo)=launcherComponent(info)
     @Command
     fun installed(call:Invoke){
         val rows=org.json.JSONArray()
@@ -167,29 +165,8 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
     @Command
     fun launch(call: Invoke) {
         val args = call.getArgs()
-        val query = Uri.encode(args.optString("query"))
-        val intent = when (args.optString("target")) {
-            "app" -> {
-                val match=launchers().find{component(it).flattenToString()==args.optString("query")}
-                    ?: return call.reject("APP_MISSING")
-                // Use launcher task semantics and refresh Messenger's launcher alias.
-                val pkg=match.activityInfo.packageName
-                val launcher=if(pkg=="com.facebook.orca") host.packageManager.getLaunchIntentForPackage(pkg) else null
-                (launcher ?: Intent.makeMainActivity(component(match)))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            }
-            "site" -> {
-                val site=Uri.parse(args.optString("query"))
-                if(site.host==null||site.toString()!="https://"+site.host)return call.reject("Invalid website")
-                Intent(Intent.ACTION_VIEW,site)
-            }
-            "chrome" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/")).setPackage("com.android.chrome")
-            "web" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + query))
-            "youtube" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + query))
-            "calculator" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR)
-            "settings" -> Intent(android.provider.Settings.ACTION_SETTINGS)
-            else -> return call.reject("Unsupported Android action.")
-        }
+        val intent = launchIntent(host,args.optString("target"),args.optString("query"))
+            ?: return call.reject("APP_MISSING")
         host.runOnUiThread {
             try {
                 val main=host as MainActivity
@@ -360,5 +337,36 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                 call.resolve(JSObject())
             } catch (e: Exception) { call.reject("Could not open the Android installer.") }
         }
+    }
+}
+
+internal fun launcherApps(host:android.content.Context)=host.packageManager.queryIntentActivities(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0
+    ).filter{it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName!=host.packageName}
+internal fun launcherComponent(info:android.content.pm.ResolveInfo)=android.content.ComponentName(info.activityInfo.packageName,info.activityInfo.name)
+
+internal fun launchIntent(host:android.content.Context,target:String,raw:String):Intent? {
+    val query = Uri.encode(raw)
+    return when (target) {
+        "app" -> {
+            val match=launcherApps(host).find{launcherComponent(it).flattenToString()==raw}
+                ?: return null
+            // Use launcher task semantics and refresh Messenger's launcher alias.
+            val pkg=match.activityInfo.packageName
+            val launcher=if(pkg=="com.facebook.orca") host.packageManager.getLaunchIntentForPackage(pkg) else null
+            (launcher ?: Intent.makeMainActivity(launcherComponent(match)))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        "site" -> {
+            val site=Uri.parse(raw)
+            if(site.host==null||site.toString()!="https://"+site.host)return null
+            Intent(Intent.ACTION_VIEW,site)
+        }
+        "chrome" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/")).setPackage("com.android.chrome")
+        "web" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + query))
+        "youtube" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + query))
+        "calculator" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR)
+        "settings" -> Intent(android.provider.Settings.ACTION_SETTINGS)
+        else -> return null
     }
 }

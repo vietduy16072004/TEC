@@ -20,7 +20,7 @@ Run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the SHA-
 
 ## Try it
 
-Choose **EN** or **VI**. Tap the microphone and press **↑** once to send. TEC shows the submitted text. Use **■** to review or edit first. Windows transcribes locally and Android uses the system speech provider, which may use a network connection.
+Choose **EN** or **VI**. Tap the microphone and tap the **paper plane** once to send. TEC shows the submitted text. Use **■** to review or edit first. Windows transcribes locally and Android uses the system speech provider, which may use a network connection.
 
 | Command | Result |
 | --- | --- |
@@ -56,7 +56,7 @@ Local scanning works without an API key. Sending a Vision request shares the pro
 
 Download the APK from GitHub Releases. The debug build uses the sandbox package `com.vietduy.tec.sandbox` and is intended for testing. Updates require a matching signing identity.
 
-If you choose TEC as your default digital assistant, Android’s assistant shortcut opens a compact command panel over the current screen. Tap the microphone or type, expand with the TEC logo or dismiss with Back. The exact shortcut depends on the device. Back also returns from the library to Settings and then to the previous page.
+If you choose TEC as your default digital assistant, Android’s assistant shortcut opens a compact command panel over the current screen. With microphone permission, the panel starts listening automatically. Tap the text field to type, the paper plane to send, the TEC logo to expand or Back to dismiss. If Android still opens the old panel after upgrading, select TEC again as your default digital assistant. The system panel handles app launches, time and web searches. Use the full app for more complex tasks. The exact shortcut depends on the device. Back also returns from the library to Settings and then to the previous page.
 
 Launching apps does not require Accessibility. If Android blocks the optional service, review the [Android restricted settings guidance](https://support.google.com/android/answer/12623953) first. Only if you trust the build, open the TEC app info menu, choose **Allow restricted settings** if available, then return to Accessibility to enable the service. Device policies may prevent changes.
 

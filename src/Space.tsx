@@ -1,3 +1,4 @@
+import { SendIcon } from "./SendIcon";
 import { translator, useT } from "./i18n";
 import React, { useState, useEffect, useRef } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -616,7 +617,7 @@ export function Space({
                       act(() => space("draft", { body }), "Saved to PC drafts")
                     }
                   >
-                    {tr("Send draft to PC")}
+                    <SendIcon /> {tr("Send draft to PC")}
                   </button>
                 )}
               </div>
@@ -757,7 +758,7 @@ export function Space({
                           )
                         }
                       >
-                        {mobile ? tr("Send to PC") : tr("Share with phone")}
+                        <SendIcon /> {mobile ? tr("Send to PC") : tr("Share with phone")}
                       </button>
                     </div>
                   )}

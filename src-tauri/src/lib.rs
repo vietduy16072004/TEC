@@ -108,8 +108,16 @@ fn records(
     resolve: Option<bool>,
     history_ids: Option<Vec<i64>>,
     clear_history: Option<bool>,
+    panel_time: Option<i64>,
 ) -> Result<serde_json::Value, String> {
     let state = db.lock().map_err(error)?;
+    if let Some(ms) = panel_time {
+        if kind != "history" || ms <= 0 || body.as_ref().is_none_or(|s| s.trim().is_empty()) {
+            return Err("Invalid assistant history".into());
+        }
+        store::panel_history(&state.db, ms, body.unwrap()).map_err(error)?;
+        return Ok(serde_json::Value::Null);
+    }
     if history_ids.is_some() || clear_history == Some(true) {
         if kind != "history" || body.is_some() || remove.is_some() || edit.is_some() {
             return Err("Invalid history request".into());

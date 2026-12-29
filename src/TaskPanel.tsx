@@ -1,3 +1,4 @@
+import { SendIcon } from "./SendIcon";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, useRef, useEffect } from "react";
 import {
@@ -394,6 +395,7 @@ export function TaskPanel({
       {goals.length > 1 && <small>{goals.join(" → ")}</small>}
       {index === 0 && !res && (
         <button disabled={busy} onClick={buildPlan}>
+          {android && <SendIcon />}
           {android
             ? t(
                 "Gửi yêu cầu đến PC đã ghép đôi để lập kế hoạch",
