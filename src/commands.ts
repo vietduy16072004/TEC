@@ -133,7 +133,7 @@ export function command(raw: string) {
     return {target:"chrome_extensions",name:"Chrome Extensions"};
   const shortcut=applicationName(raw);
   if(shortcut && !shortcut.closing && /^a[.\s]*b$/i.test(shortcut.label)){
-    const name="Apexbolt Communications";
+    const name="Apexbolt";
     return {target:"app",name,query:name};
   }
   const host=website(raw);

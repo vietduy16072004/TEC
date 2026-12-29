@@ -59,7 +59,8 @@ export const profiles = [
   {names:["File Explorer"], aliases:["file explore","file exploer","files explorer","file xplorer","phai ích plo rơ","file ex plorer","file explorer app","trình quản lý tệp","windows explorer"]},
   {names:["Excel","Microsoft Excel"], aliases:["ex cell","exel","ex sell","x cell","x l","xl","ích seo","éc xen","éc xeo","microsoft exel"]},
   {names:["Word","Microsoft Word"], aliases:["world","ward","wurd","guộc","microsoft world","ms word"]},
-  {names:["Apexbolt Communications","Apexbolt Communication"], aliases:["apexbolt","apex bolt","apex bolt communications","apex bolt communication","apex bold communications","apex boat communications","a b communications","apex bolt comm","apex ball communications","ây bi","a bê"]},
+  {names:["Apexbolt"], aliases:["apex bolt","ây bi","a bê"]},
+  {names:["Apexbolt Communications","Apexbolt Communication"], aliases:["apex bolt communications","apex bolt communication","apex bold communications","apex boat communications","a b communications","apex bolt comm","apex ball communications"]},
   {names:["Spotify"], aliases:["spot ify","spotty five","spot a fy","sờ pót ti phai","sờ bọt ti phai","sbọt tìm phang"]},
 ];
 export function profileFor(label:string){
@@ -77,10 +78,14 @@ function savedAliases():Alias[]{
   }catch{return []}
 }
 export const customAliases=(target:string)=>savedAliases().filter(r=>r.target===target).map(r=>r.phrase);
+export function hasCustomAlias(name:string){
+  const key=fold(name);
+  return aliasEnabled(name) && savedAliases().some(r=>fold(r.phrase)===key);
+}
 export function saveAlias(target:string,raw:string,apps:string[]){
   const phrase=raw.normalize("NFC").trim().replace(/\s+/gu," ");
   const key=fold(phrase);
-  if(key.length<2 || phrase.length>64 || !/^[\p{L}\p{M}\p{N} '-]+$/u.test(phrase) ||
+  if(!key || phrase.length>64 || !/^[\p{L}\p{M}\p{N} '-]+$/u.test(phrase) ||
     /^(?:open|launch|mo|bat|close|dong|app|application|ung dung|the app)\b|\b(?:and|then|roi|va|playlist|playlists)\b| (?:please|nhe|nha|for me|giup toi|cho toi)$/.test(key))return "invalid";
   const rows=savedAliases();
   if(["ab","a b"].includes(key) || rows.some(r=>fold(r.phrase)===key) || apps.some(a=>fold(a)===key)
@@ -118,7 +123,7 @@ export function voiceCommand(raw:string,apps:string[],remote=false,site?:(s:stri
     return target ? "Open "+target : text;
   }
   const ab=text.match(/^(open|launch|mở|bật|on|pon|op en|opon|oppen|oh? pen)[,\s]+(?:cho tôi |giúp tôi |app |ứng dụng )*a[\s.]*b[.!?]*$/iu);
-  if(ab)return (/^(mở|bật)$/iu.test(ab[1])?"Mở ":"Open ")+"Apexbolt Communications";
+  if(ab)return (/^(mở|bật)$/iu.test(ab[1])?"Mở ":"Open ")+"Apexbolt";
   const spoken=text.replace(/^(?:(?:hello|hi|hey)[?,! ]+i(?:['’]m| am) on|on|pon|op en|oh? pen|ô p[ầâăa]n|o pan|o pon|opon|oppen|opem)\s+/iu,"Open ");
   const host=site?.(spoken);
   if(host)return (/^(?:truy cập|vào|mở)/iu.test(spoken)?"Mở ":"Open ")+host;
@@ -148,6 +153,8 @@ export function voiceCommand(raw:string,apps:string[],remote=false,site?:(s:stri
   }
   // Paired PCs resolve exact names against their own catalog without exporting it.
   if(remote) return /^(on|pon|op en|oh? pen|o pan|o pon|opon|oppen|opem|(?:hello|hey|hi) (?:im|i am) on)$/.test(match[1]) ? verb+name : text;
+  // Never expand the short app name into a different, longer product.
+  if(name==="apexbolt")return verb+"Apexbolt";
   const key=compact(name), sound=sounds(name);
   let best=Infinity,second=Infinity,winner="";
   for(const app of apps){

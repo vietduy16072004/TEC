@@ -10,8 +10,22 @@ test("local aliases are explicit, unique, removable and limited to launch target
     getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)
   }});
   try{
-    const apps=["Messenger","Messages","Chrome"];
+    const apps=["Messenger","Messages","Chrome","Apexbolt","Apexbolt Communications"];
     const run=line=>command(voiceCommand(line,apps,false,website));
+    assert.equal(saveAlias("Apexbolt"," A ",apps),undefined);
+    assert.equal(run("Mở A").query,"Apexbolt");
+    assert.equal(run("Open a").query,"Apexbolt");
+    assert.equal(run("Mở AB").query,"Apexbolt");
+    assert.equal(run("Mở Apexbolt Communications").query,"Apexbolt Communications");
+    assert.equal(saveAlias("Chrome","a",apps),"duplicate");
+    assert.equal(saveAlias("Chrome"," ",apps),"invalid");
+    assert.equal(saveAlias("Chrome","-",apps),"invalid");
+    assert.equal(voiceCommand("A",apps),"A");
+    assert.equal(voiceCommand("Open A",[...apps,"A"]),"Open A");
+    data.set(aliasKey("A"),"1");
+    assert.notEqual(run("Mở A").query,"Apexbolt");
+    removeAlias("Apexbolt","A");
+    assert.notEqual(run("Mở A").query,"Apexbolt");
     assert.equal(run("Mở Messenger").query,"Messenger");
     assert.equal(saveAlias("Messenger","tin nhắn",apps),undefined);
     assert.equal(run("Mở tin nhắn").query,"Messenger");

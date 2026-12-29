@@ -35,7 +35,7 @@ pub fn resolve(list: &[App], name: &str) -> Result<String, String> {
             3
         } else if label.replace(' ', "") == compact {
             2
-        } else if key.chars().count() >= 3 && label.starts_with(&(key.clone() + " ")) {
+        } else if key != "apexbolt" && key.chars().count() >= 3 && label.starts_with(&(key.clone() + " ")) {
             1
         } else {
             continue;
@@ -147,6 +147,15 @@ pub async fn installed(app: tauri::AppHandle) -> Result<Vec<String>, String> {
 mod tests {
     use super::*;
     #[test]
+    fn apexbolt_never_opens_the_longer_product_by_prefix() {
+        let apps = ["Apexbolt Communications", "Apexbolt"].map(|name| App {
+            name: name.into(), id: name.into(),
+        });
+        assert_eq!(resolve(&apps, "Apexbolt").unwrap(), "Apexbolt");
+        assert_eq!(resolve(&apps, "Apexbolt Communications").unwrap(), "Apexbolt Communications");
+        assert!(resolve(&apps[..1], "Apexbolt").is_err());
+    }
+    #[test]
     fn matching() {
         let apps = [
             "Spotify",
@@ -193,7 +202,7 @@ mod tests {
     fn os_catalog() {
         let apps = windows_list().unwrap();
         assert!(!apps.is_empty());
-        for name in ["Google Chrome","Zalo","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt Communications"] {
+        for name in ["Google Chrome","Zalo","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt","Apexbolt Communications"] {
             println!("{name}: {}", resolve(&apps,name).is_ok());
         }
         println!(

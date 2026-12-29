@@ -113,8 +113,12 @@ test("Chrome extension navigation and playlist shortcuts",()=>{
 test("fixed AB shortcut works with dictation, typed commands and remote launch",()=>{
   for(const line of ["Open AB","Mở AB","Open A B","Open A.B.","mở cho tôi ứng dụng AB"]){
     for(const value of [line,voiceCommand(line,["AB"]),voiceCommand(line,[],true)]){
-      assert.equal(command(value).query,"Apexbolt Communications",value);
+      assert.equal(command(value).query,"Apexbolt",value);
     }
+  }
+  for(const names of [["Apexbolt"],["Apexbolt Communications"],["Apexbolt Communications","Apexbolt"]]){
+    assert.equal(voiceCommand("Mở AB",names),"Mở Apexbolt");
+    assert.equal(voiceCommand("Mở Apexbolt",names),"Mở Apexbolt");
   }
   assert.equal(command("Open ABC").query,"ABC");
   assert.equal(command("Open ab.com").target,"site");
