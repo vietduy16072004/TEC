@@ -19,7 +19,16 @@ class SpotifyControls : AccessibilityService() {
     }
     private val handler = Handler(Looper.getMainLooper())
     private var active: Invoke? = null
-    override fun onServiceConnected() { connected = this }
+    private fun apexPackages()=launcherApps(this).filter {
+        it.loadLabel(packageManager).toString().trim().equals("Apexbolt",true) ||
+            packageManager.getApplicationLabel(it.activityInfo.applicationInfo).toString().trim().equals("Apexbolt",true)
+    }.map{it.activityInfo.packageName}.distinct()
+    override fun onServiceConnected() {
+        connected = this
+        apexPackages().takeIf{it.isNotEmpty()}?.let{pkg->
+            serviceInfo=serviceInfo.apply{packageNames=(packageNames.orEmpty().toList()+pkg).distinct().toTypedArray()}
+        }
+    }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() { finish("SPOTIFY_UNAVAILABLE") }
     override fun onDestroy() {
@@ -63,48 +72,59 @@ class SpotifyControls : AccessibilityService() {
         return null
     }
 
-    // Only target a visible, labelled video in the top application behind TEC.
-    fun firstVideo(chat:Boolean=false):Boolean {
-        if(active!=null || getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked!=false)return false
-        val window=windows.sortedByDescending{it.layer}.firstOrNull{
-            it.type==android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
-                it.root?.packageName?.toString()!=packageName
-        } ?: return false
-        val root=window.root ?: return false
+    // Read the foreground app after the assistant window yields focus.
+    fun firstVideo(chat:Boolean=false, requested:String=""):Boolean {
+        val guard=getSystemService(android.app.KeyguardManager::class.java)
+        if(active!=null || guard.isDeviceLocked || guard.isKeyguardLocked)return false
+        fun foreground():AccessibilityNodeInfo? {
+            val current=rootInActiveWindow
+            if(current!=null && current.packageName?.toString()!=packageName)return current
+            return windows.sortedByDescending{it.layer}.firstNotNullOfOrNull{window->
+                if(window.type!=android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION)null
+                else window.root?.takeUnless{it.packageName?.toString()==packageName}
+            }
+        }
+        val root=foreground() ?: return false
         val pkg=root.packageName?.toString() ?: return false
-        if(chat && pkg!="com.facebook.orca")return false
-        if(!chat && pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return false
+        val messenger=pkg=="com.facebook.orca"
+        if(chat){
+            if(!messenger && pkg !in apexPackages())return false
+            if(requested.isNotEmpty() && requested!=(if(messenger)"messenger" else "ab"))return false
+        }else if(pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return false
+        val screen=resources.displayMetrics
+        fun AccessibilityNodeInfo.box()=android.graphics.Rect().also{getBoundsInScreen(it)}
+        val visible=nodes(root,pkg).filter{!it.isPassword && it.isEnabled}
+        val filters=Regex("""^(tất cả|chưa đọc|nhóm|all|unread|groups)(?:,|$)""")
+        val below=if(chat)visible.filter{it.labels().any(filters::containsMatchIn) && it.box().bottom<screen.heightPixels*.65}
+            .maxOfOrNull{it.box().bottom}?:0 else 0
+        val video=Regex("""lượt xem|views?\b|danh sách kết hợp|tuyển tập|\bmix[ :]|playlist|video renderer|video_title|video_thumbnail""")
         val duration=Regex("""\b\d{1,2}:\d{2}\b|\b\d+ (?:minutes?|seconds?|phút|giây)\b""")
-        val visible=nodes(root,pkg)
-        val filters=setOf("tất cả","chưa đọc","nhóm","all","unread","groups")
-        val below=if(chat)visible.filter{it.labels().any{l->l in filters}}.maxOfOrNull{
-            android.graphics.Rect().also { r->it.getBoundsInScreen(r) }.bottom
-        } ?: return false else 0
-        val video=Regex("""lượt xem|views?\b|danh sách kết hợp|tuyển tập|^mix[ :]|playlist|video renderer""")
-        val stamp=Regex("""\b\d{1,2}:\d{2}\b|\b(?:th ?[2-7]|cn|mon|tue|wed|thu|fri|sat|sun|yesterday|hôm qua|\d+ (?:phút|giờ|min|hours?))\b|(?:bạn|you):""")
-        val blocked=Regex("""sponsored|được tài trợ|quảng cáo|advertisement|^ad\b|^shorts\b""")
-        val candidates=visible.mapNotNull { item ->
-            val text=item.labels().joinToString(" ")
+        val stamp=Regex("""\b\d{1,2}:\d{2}\b|\b(?:th ?[2-7]|cn|mon|tue|wed|thu|fri|sat|sun|yesterday|hôm qua|\d+ ?(?:phút|giờ|min|hours?|m|h|d))\b|(?:bạn|you):|thread_item|conversation_item|chat_row""")
+        val blocked=Regex("""sponsored|được tài trợ|quảng cáo|advertisement|\bad\b|^shorts\b|thêm tin|meta ai|new message|tin nhắn mới""")
+        // Compose and Flutter may expose a single combined description or separate siblings.
+        val labels=visible.mapNotNull{n->
+            val label=n.labels().joinToString(" ")
+            if(label.isBlank() && n.id().isBlank())null else n.box() to ("$label "+n.id())
+        }
+        val candidates=visible.mapNotNull { button ->
+            if(!button.isClickable)return@mapNotNull null
+            val bounds=button.box()
+            if(bounds.isEmpty || bounds.top<below || bounds.height()>screen.heightPixels*.78)return@mapNotNull null
+            if(chat && (bounds.width()<screen.widthPixels*.5 || bounds.height()>screen.heightPixels*.2))return@mapNotNull null
+            val parts=labels.filter{!it.first.isEmpty && bounds.contains(it.first)}.map{it.second.trim()}
+            if(parts.any(blocked::containsMatchIn))return@mapNotNull null
+            val text=parts.joinToString(" ")
             if(chat){
-                if(!stamp.containsMatchIn(text) && !item.id().contains("thread"))return@mapNotNull null
-            }else if(!duration.containsMatchIn(text) && !(pkg=="com.google.android.youtube" &&
-                (video.containsMatchIn(text)||item.id() in setOf("video_title","video_thumbnail"))))return@mapNotNull null
-            val button=item.clickable(pkg) ?: return@mapNotNull null
-            val label=button.labels().joinToString(" ")
-            if(pkg=="com.android.chrome" && !label.contains("youtube") && !label.contains("video"))return@mapNotNull null
-            if(blocked.containsMatchIn(text)||blocked.containsMatchIn(label))return@mapNotNull null
-            val bounds=android.graphics.Rect()
-            button.getBoundsInScreen(bounds)
-            if(bounds.isEmpty || bounds.top<below || bounds.height()>resources.displayMetrics.heightPixels*.8)return@mapNotNull null
-            if(chat && bounds.width()<resources.displayMetrics.widthPixels*.55)return@mapNotNull null
-            if(visible.any { other -> other.labels().any(blocked::containsMatchIn) &&
-                android.graphics.Rect().also { other.getBoundsInScreen(it) }.let { !it.isEmpty && bounds.contains(it) } })return@mapNotNull null
+                if(!stamp.containsMatchIn(text) || text.none(Char::isLetter))return@mapNotNull null
+            }else if(pkg=="com.android.chrome"){
+                if(!duration.containsMatchIn(text) || !Regex("youtube|video").containsMatchIn(text))return@mapNotNull null
+            }else if(bounds.width()<screen.widthPixels*.30 ||
+                (!duration.containsMatchIn(text) && !video.containsMatchIn(text)))return@mapNotNull null
             button to bounds
-        }.distinctBy{it.first}.sortedWith(compareBy({it.second.top},{it.second.left}))
-        val best=candidates.firstOrNull() ?: return false
-        if(candidates.drop(1).any{it.second==best.second})return false
-        val node=best.first
-        return node.refresh() && node.windowId==window.id && node.isVisibleToUser && node.isEnabled &&
+        }.sortedWith(compareBy({it.second.top},{it.second.left},{it.second.height()}))
+        val (node,bounds)=candidates.firstOrNull()?:return false
+        if(guard.isKeyguardLocked || guard.isDeviceLocked || foreground()?.windowId!=root.windowId)return false
+        return node.refresh() && node.box()==bounds && node.isVisibleToUser && node.isEnabled &&
             node.packageName?.toString()==pkg && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 

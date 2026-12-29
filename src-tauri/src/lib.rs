@@ -184,7 +184,7 @@ async fn recognize(audio:Vec<i16>,lang:String,preview:bool)->Result<String,Strin
     cmd.args(["--vad","-vm","vad.bin","-vt","0.38","-vspd","140","-vp","180"]);
  }
  if audio.len() < 16000*9 {
-    cmd.args(["--prompt",if lang=="vi" {"Tên ứng dụng: Spotify, YouTube, Chrome, Zalo, Facebook, Messenger, TEC, LinkedIn, TikTok, File Explorer, Excel, Word, Apexbolt. Hi Tét, Tét ơi, mở phiên chat đầu tiên, tắt nhạc."} else {"Commands: Open, launch, close, search. App names: Spotify, YouTube, Chrome, Zalo, Facebook, Messenger, TEC, LinkedIn, TikTok, File Explorer, Excel, Word, Apexbolt."}]);
+    cmd.args(["--prompt",if lang=="vi" {"Tên ứng dụng: Spotify, YouTube, Chrome, Zalo, Facebook, Messenger, TEC, LinkedIn, TikTok, File Explorer, Excel, Word, Apexbolt. Hi Tét, mở phiên chat đầu tiên, tắt nhạc."} else {"Commands: Open, launch, close, search. App names: Spotify, YouTube, Chrome, Zalo, Facebook, Messenger, TEC, LinkedIn, TikTok, File Explorer, Excel, Word, Apexbolt."}]);
  }
  let out=cmd.arg("-f").arg(wav).creation_flags(0x08000000).output().map_err(error)?;
  if !out.status.success(){return Err("Speech recognition failed.".into())}

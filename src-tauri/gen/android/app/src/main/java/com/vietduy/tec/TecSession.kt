@@ -18,7 +18,23 @@ import org.json.JSONObject
 
 class TecVoiceService : VoiceInteractionService() {
     companion object { var current:TecVoiceService?=null }
+    override fun onLaunchVoiceAssistFromKeyguard(){
+        if(!WakeListener.panel)showSession(Bundle(),0)
+    }
+    private var approved:Pair<String,String>?=null
+    fun resumeCommand(command:String){
+        val id=java.util.UUID.randomUUID().toString()
+        approved=id to command
+        val main=android.os.Handler(android.os.Looper.getMainLooper())
+        main.postDelayed({
+            if(approved?.first==id && !WakeListener.panel)
+                runCatching{showSession(Bundle().apply{putString("approved",id)},0)}
+        },350)
+        main.postDelayed({if(approved?.first==id)approved=null},3000)
+    }
+    fun takeApproved(id:String?)=approved?.takeIf{it.first==id}?.second.also{approved=null}
     override fun onShutdown(){
+        approved=null
         if(current===this){current=null;WakeListener.current?.stopSelf()}
         super.onShutdown()
     }
@@ -91,25 +107,42 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
 
     override fun onShow(args: Bundle?, flags: Int) {
         super.onShow(args, flags)
-        if (host.getSystemService(KeyguardManager::class.java).isDeviceLocked) {
-            hide()
-            return
+        if(visible)return
+        failed=args?.getString("failed")
+        resume=TecVoiceService.current?.takeApproved(args?.getString("approved"))
+        window?.window?.apply{
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            if(locked())addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            else clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
         WakeListener.panel=true
         WakeListener.current?.pauseMic()
+        InlineSpeech.foreground?.background()
         visible = true
         if (loaded) begin()
     }
 
+    private var failed:String?=null
+    private var resume:String?=null
+    private val guard=host.getSystemService(KeyguardManager::class.java)
+    private fun locked()=guard.isDeviceLocked || guard.isKeyguardLocked
     private fun begin() {
         val key = ++generation
-        panel.evaluateJavascript("beginPanel($key)", null)
+        val cmd=resume
+        resume=null
+        if(cmd!=null && locked()){hide();return}
+        val failure=failed
+        failed=null
+        panel.evaluateJavascript("beginPanel($key,"+(cmd==null && failure==null)+")", null)
+        if(failure!=null)panel.evaluateJavascript("selectionFailed("+JSONObject.quote(failure)+")",null)
+        if(cmd!=null && JSONObject(cmd).optString("target")!="app"){handle("run",cmd);return}
         scan?.cancel(true)
         scan = loader.submit {
             val fresh = runCatching { readApps() }.getOrDefault(emptyMap())
             if (!Thread.currentThread().isInterrupted) panel.post {
                 if (visible && key == generation) {
                     apps = fresh
+                    if(cmd!=null){handle("run",cmd);return@post}
                     panel.evaluateJavascript("appsReady($key,${JSONArray(apps.keys)})", null)
                 }
             }
@@ -136,15 +169,31 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
                 panel.evaluateJavascript("voiceFrame($generation,$frame)", null)
             }
             "run" -> {
+                if(locked()){
+                    speech.background()
+                    hide()
+                    runCatching{UnlockCommand.ask(host){TecVoiceService.current?.resumeCommand(arg)}}
+                    return
+                }
                 val cmd = JSONObject(arg)
                 val target = cmd.optString("target")
                 val query = cmd.optString("query")
                 if(target=="firstVideo" || target=="firstChat"){
                     val service=SpotifyControls.connected
-                    val sent=runCatching{service?.firstVideo(target=="firstChat")==true}.getOrDefault(false)
-                    val reason=if(sent) "" else if(service==null) "access" else "missing"
-                    panel.evaluateJavascript("completed($generation,$sent,'$reason')",null)
-                    if(sent)hide()
+                    if(service==null){
+                        panel.evaluateJavascript("completed($generation,false,'access')",null)
+                        return
+                    }
+                    val assistant=TecVoiceService.current
+                    val key=generation
+                    hide()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if(!visible && !WakeListener.panel && generation==key+1 && !locked() &&
+                            assistant!=null && TecVoiceService.current===assistant){
+                            val sent=runCatching{service.firstVideo(target=="firstChat",query)}.getOrDefault(false)
+                            if(!sent)runCatching{assistant.showSession(Bundle().apply{putString("failed",target)},0)}
+                        }
+                    },450)
                     return
                 }
                 if(target=="transport"){

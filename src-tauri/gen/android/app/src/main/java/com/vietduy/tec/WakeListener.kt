@@ -13,11 +13,8 @@ class WakeListener:Service(){
         var problem=""
     }
     private val main=Handler(Looper.getMainLooper())
-    private val recognizer by lazy { InlineSpeech(this) }
+    private var token:Any?=null
     private var locale="vi-VN"
-    private var listening=false
-    private var failures=0
-    private val hotword=Regex("""^(?:(?:hi|hai|hey|này) (?:tét|tết|tet|tec)|(?:tét|tết|tet|tec) ơi)(?:[,.!?\s]|$)""",RegexOption.IGNORE_CASE)
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?, flags:Int, id:Int):Int{
         if(intent?.action=="stop" || Build.VERSION.SDK_INT<31){stopSelf();return START_NOT_STICKY}
@@ -39,35 +36,27 @@ class WakeListener:Service(){
         return START_NOT_STICKY
     }
     fun pauseMic(){
-        if(listening) recognizer.command("cancel",locale,false)
-        listening=false
+        token?.let{HiTet.stop(it)}
+        token=null
     }
+    private fun paused()=panel || inApp || getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+        !getSystemService(PowerManager::class.java).isInteractive
     private fun tick(){
         val assistant=TecVoiceService.current ?: return stopSelf()
-        var delay=200L
-        if(panel || inApp || getSystemService(KeyguardManager::class.java).isDeviceLocked ||
-            !getSystemService(PowerManager::class.java).isInteractive){
-            pauseMic();delay=700
-        } else {
-            val frame=recognizer.command(if(listening)"poll" else "wake",locale,false)
-            listening=true
-            val error=frame.optString("error")
-            when {
-                error.isNotBlank()->{
-                    pauseMic()
-                    if(error=="MIC_TIMEOUT") failures=0
-                    else if(++failures>=3 || error=="MIC_LANGUAGE"){problem=error;stopSelf();return}
-                    delay=if(error=="MIC_TIMEOUT")450 else 2000
+        if(paused())pauseMic()
+        else if(token==null){
+            val key=Any()
+            token=key
+            HiTet.start(key,applicationContext){matched->
+                if(token===key && !paused()){
+                    if(!matched){problem="MIC_SERVICE";stopSelf()}
+                    else try{assistant.showSession(Bundle(),0)}
+                    catch(_:Exception){problem="SESSION";stopSelf()}
+                    main.postDelayed({if(token===key)pauseMic()},2000)
                 }
-                hotword.containsMatchIn(frame.optString("text").trim())->{
-                    pauseMic()
-                    try{assistant.showSession(Bundle(),0)}catch(_:Exception){problem="SESSION";stopSelf();return}
-                    failures=0;delay=1800
-                }
-                frame.optString("phase")=="done"->{pauseMic();failures=0;delay=400}
             }
         }
-        main.postDelayed({tick()},delay)
+        main.postDelayed({tick()},400)
     }
     override fun onDestroy(){
         main.removeCallbacksAndMessages(null)

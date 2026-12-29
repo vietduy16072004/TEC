@@ -140,7 +140,7 @@ async function operate(job) {
     const nodes = [],
       controls = [];
     for (const el of document.querySelectorAll(
-      "a[href],button,input,textarea,[role=button],[role=tab]",
+      job.firstChat || job.firstVideo ? "a[href]" : "a[href],button,input,textarea,[role=button],[role=tab]",
     )) {
       if (controls.length >= 150) break;
       if (
@@ -181,9 +181,9 @@ async function operate(job) {
         el.title ||
         ""
       ).trim();
-      if (!label || label.length > 120) continue;
+      if (!label || (label.length > 120 && !job.firstChat && !job.firstVideo)) continue;
       nodes.push(el);
-      controls.push({ role, label });
+      controls.push({ role, label:label.slice(0,120) });
     }
     if (job.firstVideo || job.firstChat) {
       if (location.origin !== (job.firstChat ? "https://www.messenger.com" : "https://www.youtube.com")) throw Error();

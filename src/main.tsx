@@ -37,7 +37,7 @@ import { CloudPanel } from "./Cloud";
 import { AISettings, Intelligence } from "./Intelligence";
 import { Compass, Menu, PanelsTopLeft } from "lucide-react";
 import { animateWave } from "./wave";
-import { playerFor, destination, wakePhrase, firstChat, firstVideo, naturalLine, quickTarget, transport } from "./commands";
+import { playerFor, destination, wakePhrase, chatApp, firstChat, firstVideo, naturalLine, quickTarget, transport } from "./commands";
 import { record, mobileAction, notice, type Recording } from "./voice";
 import { command } from "./commands";
 import "./style.css";
@@ -510,7 +510,7 @@ function App() {
     let next:string|undefined;
     try{
       while(!session.signal.aborted){
-        say(vi?"Đang chờ “TEC ơi” trên thiết bị…":"Listening locally for “Hey TEC”…");
+        say(vi?"Đang chờ “Hi Tét” trên thiết bị…":"Listening locally for “Hi Tét”…");
         try{
           const heard=await record(lang,level,r=>{
             if(session.signal.aborted)r.end(true);
@@ -537,26 +537,25 @@ function App() {
     if(session.signal.aborted || document.hidden){say(vi?"Đã dừng nghe câu gọi.":"Wake listening stopped.");return}
     if(next===undefined)return;
     if(test){say(vi?"Đã nhận câu gọi Tét.":"Wake phrase detected.");return}
-    if(!next){void microphone();return}
-    const line=naturalLine(next);
-    if(handsFree && !destination(line).remote && (quickTarget(command(line).target)||playerFor(line))){
-      queueVoice(line);
-    }else{write(next);say(tr("Review the text before continuing."))}
+    try{
+      if(android)await mobileAction("assistant",{show:true});
+      else await invoke("panel",{action:"wake"});
+    }catch(e){say(notice(e,vi))}
   }
   const [scheduled,schedule]=useState("");
-  const [seconds,setSeconds]=useState(3);
+  const [seconds,setSeconds]=useState(2);
   function queueVoice(line:string){
-    write(line);say("");setSeconds(3);schedule(line);
+    write(line);say("");setSeconds(2);schedule(line);
   }
   useEffect(()=>{
     if(!scheduled)return;
     if(text!==scheduled||!idle||pc||!handsFree||!assistant||activeTask||drawer||apps||document.hidden){schedule("");return}
     const abort=()=>schedule("");
-    const end=Date.now()+3000;
+    const end=Date.now()+2000;
     const interval=setInterval(()=>setSeconds(Math.max(1,Math.ceil((end-Date.now())/1000))),150);
     const timeout=setTimeout(()=>{
       if(!document.hidden){schedule("");showSentVoice(scheduled);void run(undefined,scheduled)}
-    },3000);
+    },2000);
     document.addEventListener("visibilitychange",abort);
     return ()=>{clearTimeout(timeout);clearInterval(interval);document.removeEventListener("visibilitychange",abort)};
   },[scheduled,text,idle,pc,handsFree,assistant,activeTask,drawer,apps]);
@@ -714,6 +713,9 @@ function App() {
     }
     if(!android && !pc && (firstVideo(raw)||firstChat(raw))){
       const chat=firstChat(raw);
+      if(chat && chatApp(raw)==="ab"){
+        say(vi?"Hãy gọi TEC trên danh sách chat Apexbolt ở điện thoại.":"Invoke TEC over the Apexbolt inbox on Android.");return;
+      }
       pending.current=true;setDesktopBusy(true);
       try{
         await invoke("first_visible_video",{chat});
@@ -727,7 +729,7 @@ function App() {
       return;
     }
     if(android && firstChat(raw)){
-      say(vi?"Mở danh sách chat Messenger rồi gọi trợ lý nổi.":"Invoke TEC over the Messenger chat list.");return;
+      say(vi?"Mở danh sách chat Messenger hoặc Apexbolt rồi gọi trợ lý nổi.":"Invoke TEC over the Messenger or Apexbolt chat list.");return;
     }
     if(android && firstVideo(raw)){
       say(vi?"Gọi trợ lý nổi trên video trong Chrome hoặc YouTube và bật Trợ năng cho TEC.":"Enable TEC Accessibility and invoke the overlay over Chrome or YouTube.");return;
@@ -1106,7 +1108,7 @@ function App() {
     "Pick an app in Library and add a spoken shortcut, even a single letter.",
     "With a player active, try “Pause” or “Next track”.",
     "Pair your devices in Space. On your phone, select the PC before sending a command.",
-    "In Settings → Wake by voice, select Test and say “Hi TEC”."
+    "In Settings → Wake by voice, select Test and say “Hi Tét”."
   ];
   const touchStart=useRef(0);
   if(compact===undefined)return null;
@@ -1242,7 +1244,7 @@ function App() {
         ) : assistant ? (
           <main>
             {compact && <div className="assist-bar" data-tauri-drag-region="">
-              <button onClick={()=>{if(!floating)setCompact(false);closePanel(true)}} aria-label={vi?"Mở TEC":"Open TEC"}><img src="/logo.svg" width="68" alt="TEC"/><ArrowUpRight size={16}/></button>
+              <span data-tauri-drag-region="" style={{flex:1}}/>
               <button className="page-close" aria-label={tr("Close")} onClick={()=>{closePanel()}}><X/></button>
             </div>}
             <section className="hero">
@@ -1268,7 +1270,7 @@ function App() {
                     ? tr("Run on PC · ") + link.info?.peer.slice(0, 6)
                     : "") ||
                   (recording
-                    ? handsFree?(vi?"Lệnh nhanh tự gửi sau 3 giây.":"Quick commands send after 3 seconds."):(vi?"Nhấn Gửi hoặc dừng để xem lại.":"Send or stop to review.")
+                    ? handsFree?(vi?"Lệnh nhanh tự gửi sau 2 giây.":"Quick commands send after 2 seconds."):(vi?"Nhấn Gửi hoặc dừng để xem lại.":"Send or stop to review.")
                     : idle
                       ? vi
                         ? "Nhấn micrô hoặc nhập nội dung bên dưới."
@@ -1819,7 +1821,7 @@ function App() {
                   <div>
                     <AudioLines />
                     <span>
-                      {vi ? "Tự gửi sau 3 giây" : "Send after 3 seconds"}
+                      {vi ? "Tự gửi sau 2 giây" : "Send after 2 seconds"}
                       <small>
                         {vi
                           ? "Tự gửi lệnh cục bộ được hỗ trợ. Sửa nội dung hoặc nhấn Hủy để dừng."
@@ -1831,7 +1833,7 @@ function App() {
                       className="toggle"
                       role="switch"
                       aria-label={
-                        vi ? "Tự gửi sau 3 giây" : "Send after 3 seconds"
+                        vi ? "Tự gửi sau 2 giây" : "Send after 2 seconds"
                       }
                       aria-checked={handsFree}
                       onClick={() => {
@@ -1883,15 +1885,15 @@ function App() {
                 {section==="wake" && <section className="voices">
                   <GuideArt step={4} vi={vi}/>
                   {!android && <>
-                    <p>{vi?"Giữ TEC chạy trên Windows. Khi dùng ứng dụng khác, gọi “Hi Tét”, “Này Tét” hoặc “Tét ơi”, chờ TEC Mini rồi nói lệnh. Micrô và mô hình ngoại tuyến sẽ sử dụng pin và CPU.":"Keep TEC running and say “Hey TEC” in another app. Wait for TEC Mini, then speak. The local microphone and speech model use CPU and battery."}</p>
+                    <p>{vi?"Giữ TEC chạy trên Windows. Khi dùng ứng dụng khác, gọi “Hi Tét”, chờ TEC Mini rồi nói lệnh. Micrô và mô hình ngoại tuyến sẽ sử dụng pin và CPU.":"Keep TEC running and say “Hi Tét” in another app. Wait for TEC Mini, then speak. The local microphone and speech model use CPU and battery."}</p>
                     <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
                       <button className="toggle" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={()=>{setBackgroundWake(!backgroundWake);setWakeError("")}}><i/></button>
                     </label>
                     {wakeError && <p role="alert">{notice(wakeError,vi)}</p>}
                   </>}
                   {android && <>{chooser}
-                    <p>{vi?"Bật để gọi “Hi Tét”, “Này Tét” hoặc “Tét ơi” khi đang dùng ứng dụng khác. Chờ bảng nổi rồi nói lệnh.":"Say “Hi TEC” or “Hey TEC” while using another app. Wait for the panel before speaking a command."}</p>
-                    <p>{vi?"Cần Android 12+, micrô và nhận dạng trên thiết bị. Tạm dừng khi khóa máy. Nghe nền tốn pin, có thể dừng từ thông báo.":"Requires Android 12+, microphone access and on-device speech. Pauses when locked. Listening uses battery. Stop from the notification."}</p>
+                    <p>{vi?"Bật để gọi “Hi Tét” khi đang dùng ứng dụng khác. Chờ bảng nổi rồi nói lệnh.":"Say “Hi Tét” while using another app. Wait for the panel before speaking a command."}</p>
+                    <p>{vi?"Cần Android 12+, micrô và TEC làm trợ lý mặc định. Tạm dừng khi khóa máy. Nghe nền tốn pin, có thể dừng từ thông báo.":"Requires Android 12+, microphone access and TEC as default assistant. Pauses when locked. Listening uses battery. Stop from the notification."}</p>
                     <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
                       <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={async()=>{
                         try{await mobileAction("assistant",{backgroundWake:!backgroundWake,lang});setBackgroundWake(!backgroundWake);warn("")}
@@ -1901,10 +1903,10 @@ function App() {
                     {wakeError && <p role="alert">{notice(wakeError,vi)}</p>}
                     {canDownload && <button onClick={()=>mobileAction("voice",{op:"download",lang}).catch(e=>warn(notice(e,vi)))}>{vi?"Tải gói tiếng Việt":"Download English speech pack"}</button>}
                   </>}
-                  <button onClick={()=>void waitForWake(true)}>{vi?"Thử nói “Hi Tét”":"Test “Hi TEC”"}</button>
+                  <button onClick={()=>void waitForWake(true)}>{vi?"Thử nói “Hi Tét”":"Test “Hi Tét”"}</button>
                   <p>{vi?"Chỉ thử trong TEC · 5 phút. Câu gọi được xử lý trên máy. Lệnh tiếp theo dùng dịch vụ nhận dạng thông thường.":"In-app session · 5 minutes. Wake detection is local. Follow-up commands use normal speech recognition."}</p>
                   {text.trim() || pc || activeTask ? <p>{vi?"Hãy hoàn tất bản nháp, kết thúc tác vụ và chọn thiết bị này.":"Finish drafts and tasks and select this device first."}</p>:
-                    <button onClick={()=>void waitForWake()}>{vi?"Bắt đầu chờ “TEC ơi”":"Listen for “Hey TEC”"}</button>}
+                    <button onClick={()=>void waitForWake()}>{vi?"Bắt đầu chờ “Hi Tét”":"Listen for “Hi Tét”"}</button>}
                 </section>}
                 {section==="prefs" && <p>
                   {tr(
@@ -2111,7 +2113,7 @@ createRoot(document.getElementById("root")!).render(<App />);
 
 function GuideArt({step,vi}:{step:number,vi:boolean}){
   const Icon=[Mic,BookOpen,AudioLines,Monitor,Mic][step];
-  const title=(vi?["Mở Messenger","A · Apexbolt","Tạm dừng","PC của tôi","Hi Tét"]:["Open Messenger","A · Apexbolt","Pause","My PC","Hi TEC"])[step];
+  const title=(vi?["Mở Messenger","A · Apexbolt","Tạm dừng","PC của tôi","Hi Tét"]:["Open Messenger","A · Apexbolt","Pause","My PC","Hi Tét"])[step];
   return <svg viewBox="0 0 300 146" className="guide-art" aria-hidden="true">
     <rect x="101" y="5" width="98" height="135" rx="18" fill="#0f2136" stroke="#7294b1" strokeWidth="2"/>
     <path d="M141 13h18M137 133h26" stroke="#99b8cf" strokeWidth="3" strokeLinecap="round"/>
