@@ -45,6 +45,7 @@ class InlineSpeech(private val host:android.content.Context) {
         handler.postDelayed(deadline,if(host is MainActivity) 8000L else 3000L)
     }
     private fun release(){
+        if(host is MainActivity) WakeListener.inApp=false
         handler.removeCallbacks(noSpeechTimeout)
         handler.removeCallbacks(deadline)
         handler.removeCallbacks(startupTimeout)
@@ -74,6 +75,7 @@ class InlineSpeech(private val host:android.content.Context) {
             "start","wake" -> {
                 localOnly=op=="wake"
                 release()
+                if(host is MainActivity) WakeListener.inApp=true
                 transcript=""
                 error=""
                 alternatives=org.json.JSONArray()
@@ -167,7 +169,7 @@ class InlineSpeech(private val host:android.content.Context) {
             if(lang.startsWith("en")) speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
             if(Build.VERSION.SDK_INT>=33) {
                 val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt")
-                val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common
+                val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common + listOf("Tét ơi","Hi Tét","Này Tét","mở phiên chat đầu tiên","dừng nhạc","tắt nhạc","mở video đầu tiên")
                 val apps=if(!appHints) hints else hints + (knownApps?.take(150)?.map { it.take(50) } ?: host.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
                     .map { it.loadLabel(host.packageManager).toString().take(50) }.distinct().take(150))
                 speechIntent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,ArrayList(apps))

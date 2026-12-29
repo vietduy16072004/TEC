@@ -51,3 +51,12 @@ test("the wake phrase must be at the start and have a word boundary",()=>{
   assert.equal(wakePhrase("Hey technology"),undefined);
   assert.equal(wakePhrase("Đừng gọi TEC ơi"),undefined);
 });
+
+import {firstChat} from "../src/commands.ts";
+test("stop playback, wake pronunciations and conversation intents",()=>{
+  for(const phrase of ["Stop","Stop music.","Dừng nhạc","Tắt nhạc","Dừng"])assert.equal(command(phrase).target,"pause");
+  for(const phrase of ["Hi Tét","Này Tét","Tét ơi","Hi TEC"])assert.equal(wakePhrase(phrase),"");
+  for(const phrase of ["mở tin nhắn đầu tiên","mở phiên chat","mở phin chát","mở phiêu chát đầu tiên","open first chat"])assert.ok(firstChat(phrase));
+  for(const phrase of ["mở tin nhắn của An","đừng mở phiên chat","mở phiên chat rồi gửi"])assert.ok(!firstChat(phrase));
+  assert.notEqual(command("stop Chrome").target,"pause");
+});

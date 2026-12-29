@@ -43,7 +43,7 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                     call.resolve(JSObject())
                     return@runOnUiThread
                 }
-                if(op=="start" || op=="wake")tts?.stop()
+                if(op=="start" || op=="wake"){tts?.stop();WakeListener.inApp=true;WakeListener.current?.pauseMic()}
                 call.resolve((host as MainActivity).speech.command(op,language(call),call.getArgs().optBoolean("appHints")))
             } catch(e:Exception){ call.reject("MIC_SERVICE") }
         }
@@ -59,14 +59,39 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
     fun assistant(call:Invoke){
         host.runOnUiThread {
             val main=host as MainActivity
+            if(call.getArgs().optBoolean("ttsSettings")){
+                try{
+                    host.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                    tts?.shutdown();tts=null;ready=false
+                    call.resolve(JSObject())
+                }catch(_:Exception){call.reject("Open Android text-to-speech settings")}
+                return@runOnUiThread
+            }
+            if(call.getArgs().has("backgroundWake")){
+                if(!call.getArgs().optBoolean("backgroundWake")){
+                    host.stopService(Intent(host,WakeListener::class.java))
+                    call.resolve(JSObject());return@runOnUiThread
+                }
+                if(android.os.Build.VERSION.SDK_INT<31 || TecVoiceService.current==null ||
+                    !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host) ||
+                    host.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                    call.reject("WAKE_REQUIREMENTS");return@runOnUiThread
+                }
+                try {
+                    WakeListener.problem=""
+                    host.startForegroundService(Intent(host,WakeListener::class.java).putExtra("lang",language(call)))
+                    call.resolve(JSObject())
+                } catch(_:Exception){call.reject("WAKE_REQUIREMENTS")}
+                return@runOnUiThread
+            }
             if(call.getArgs().optBoolean("settings")){
                 val roles=if(android.os.Build.VERSION.SDK_INT>=29)host.getSystemService(android.app.role.RoleManager::class.java) else null
                 val intent=if(android.os.Build.VERSION.SDK_INT>=29 && roles!=null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) && !roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT))
                     roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT)
-                else Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)
+                else Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
                 try{host.startActivity(intent)}
                 catch(e:Exception){
-                    try{host.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))}
+                    try{host.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))}
                     catch(e:Exception){call.reject("Open Android settings → Default apps");return@runOnUiThread}
                 }
             }
@@ -77,7 +102,7 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
             }
             if(call.getArgs().optBoolean("status")){
                 val selected=android.provider.Settings.Secure.getString(host.contentResolver,"voice_interaction_service")
-                call.resolve(JSObject().apply{put("selected",selected?.substringBefore("/")==host.packageName);put("canDownload",android.os.Build.VERSION.SDK_INT>=33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host))})
+                call.resolve(JSObject().apply{put("wakeActive",WakeListener.current!=null);put("wakeError",WakeListener.problem);put("selected",selected?.substringBefore("/")==host.packageName);put("canDownload",android.os.Build.VERSION.SDK_INT>=33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host))})
                 return@runOnUiThread
             }
             val requested=main.assistRequested
@@ -243,6 +268,8 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
         val selected=call.getArgs().optString("voice")
         if (!ready || engine == null || engine.setLanguage(Locale.forLanguageTag(language(call))) < 0 ||
             (selected.isNotEmpty() && engine.voices.orEmpty().none{it.name==selected && it.locale.language==language(call).take(2) && engine.setVoice(it)==TextToSpeech.SUCCESS}) ||
+            engine.setPitch(call.getArgs().optDouble("pitch",1.0).coerceIn(.7,1.3).toFloat()) == TextToSpeech.ERROR ||
+            engine.setSpeechRate(call.getArgs().optDouble("rate",1.0).coerceIn(.7,1.3).toFloat()) == TextToSpeech.ERROR ||
             engine.speak(call.getArgs().optString("text"), TextToSpeech.QUEUE_FLUSH, null, "tec") == TextToSpeech.ERROR) {
             call.reject("Install a system voice for this language.")
         } else call.resolve(JSObject())

@@ -17,8 +17,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class TecVoiceService : VoiceInteractionService() {
+    companion object { var current:TecVoiceService?=null }
+    override fun onShutdown(){
+        if(current===this){current=null;WakeListener.current?.stopSelf()}
+        super.onShutdown()
+    }
     override fun onReady() {
         super.onReady()
+        current=this
         setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT)
     }
 }
@@ -89,6 +95,8 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
             hide()
             return
         }
+        WakeListener.panel=true
+        WakeListener.current?.pauseMic()
         visible = true
         if (loaded) begin()
     }
@@ -131,9 +139,9 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
                 val cmd = JSONObject(arg)
                 val target = cmd.optString("target")
                 val query = cmd.optString("query")
-                if(target=="firstVideo"){
+                if(target=="firstVideo" || target=="firstChat"){
                     val service=SpotifyControls.connected
-                    val sent=runCatching{service?.firstVideo()==true}.getOrDefault(false)
+                    val sent=runCatching{service?.firstVideo(target=="firstChat")==true}.getOrDefault(false)
                     val reason=if(sent) "" else if(service==null) "access" else "missing"
                     panel.evaluateJavascript("completed($generation,$sent,'$reason')",null)
                     if(sent)hide()
@@ -180,6 +188,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
     }
 
     override fun onHide() {
+        WakeListener.panel=false
         visible = false
         scan?.cancel(true)
         generation++
@@ -189,6 +198,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
     }
 
     override fun onDestroy() {
+        WakeListener.panel=false
         visible = false
         speech.background()
         if (::panel.isInitialized) {

@@ -24,12 +24,13 @@ export async function record(
   exactLaunch:(raw:string)=>boolean=()=>false,
   catalogRevision:()=>number=()=>0,
   wakeOnly=false,
+  background=false,
 ) {
   const device = localStorage.tecMicrophone || "";
   const call = (op: string) =>
     phone
       ? mobileAction<Frame>("voice", { op:wakeOnly && op==="start"?"wake":op, lang, appHints:!wakeOnly && localStorage.appHints==="true" })
-      : invoke<Frame>("capture", { op, device, lang });
+      : invoke<Frame>("capture", { op:background?"wake:"+op:op, device, lang });
   let stop = false,
     cancel = false,
     exposed = false,
@@ -39,7 +40,7 @@ export async function record(
     cancel = discard;
   };
   const hide = () => {
-    if (document.hidden && exposed) end(true);
+    if (!background && document.hidden && exposed) end(true);
   };
   document.addEventListener("visibilitychange", hide);
   const started = Date.now();
@@ -99,7 +100,7 @@ export async function record(
         !exposed &&
         (!phone || frame.phase === "listening" || frame.phase === "starting")
       ) {
-        if (document.hidden) return "";
+        if (!background && document.hidden) return "";
         exposed = true;
         ready({ end });
       }
@@ -121,6 +122,8 @@ export async function record(
       if(wakeOnly && !phone && !stopping){
         if(level.current>=.035)lastSound=Date.now();
         if(lastSound && Date.now()-lastSound>650)stop=true;
+        if(background && Date.now()-started>4500 && !lastSound)return "";
+        if(background && Date.now()-started>6500)stop=true;
       }
       if (!wakeOnly && !stop && !frame.done) updatePreview();
       if (Date.now() - started > 70000) throw Error("MIC_TIMEOUT");

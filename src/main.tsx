@@ -37,7 +37,7 @@ import { CloudPanel } from "./Cloud";
 import { AISettings, Intelligence } from "./Intelligence";
 import { Compass, Menu, PanelsTopLeft } from "lucide-react";
 import { animateWave } from "./wave";
-import { playerFor, destination, wakePhrase, firstVideo, naturalLine, quickTarget, transport } from "./commands";
+import { playerFor, destination, wakePhrase, firstChat, firstVideo, naturalLine, quickTarget, transport } from "./commands";
 import { record, mobileAction, notice, type Recording } from "./voice";
 import { command } from "./commands";
 import "./style.css";
@@ -96,6 +96,7 @@ function App() {
   const tr = translator(lang);
   const [speak, setSpeak] = useState(localStorage.speak !== "false");
   const [player,setPlayer]=useState(localStorage.player||"");
+  const [section,openSection]=useState("");
   const [voices,setVoices]=useState<{id:string,local:boolean}[]>([]);
   const [voice,setVoice]=useState("");
   const voiceKey="tec.voice."+lang;
@@ -281,6 +282,7 @@ function App() {
   }
   function change(p: string, back=false) {
     if (!idle || deleting) return;
+    openSection("");
     setDrawer(false);
     if(floating && p!=="Assistant"){closePanel(true);return}
     if(compact && p!=="Assistant"){setCompact(false);void mobileAction("assistant",{expand:true})}
@@ -304,7 +306,7 @@ function App() {
     focus();
   }
   useEffect(()=>{
-    if(page!=="Settings")return;
+    if(page!=="Settings" || section!=="voice")return;
     let live=true;
     setVoice(localStorage.getItem(voiceKey)||"");
     setVoices([]);
@@ -316,11 +318,20 @@ function App() {
     const update=()=>setVoices(window.speechSynthesis?.getVoices().filter(v=>v.lang.startsWith(lang)).map(v=>({id:v.name,local:v.localService}))||[]);
     update();window.speechSynthesis?.addEventListener("voiceschanged",update);
     return ()=>window.speechSynthesis?.removeEventListener("voiceschanged",update);
-  },[page,lang]);
+  },[page,lang,section]);
+  const tones=[
+    ["Mộc","Tự nhiên",1,1],["An","Trầm, thong thả",.79,.89],["Mai","Sáng, nhanh",1.14,1.08],
+    ["Lam","Dịu, chậm",1.05,.86],["Minh","Chắc, gọn",.89,1.09],["Hạ","Cao, nhẹ",1.21,.96]
+  ] as const;
   function readAloud(value:string,id=localStorage.getItem(voiceKey)||""){
-    if(android)void mobileAction("speech",{lang,text:value,voice:id}).catch(()=>warn(tr("Voice unavailable")));
+    const profile=id.match(/^tec-tone-(\d+):(.*)$/);
+    const tone=vi && profile?tones[Number(profile[1])]:undefined;
+    const pitch=tone?.[2]??1,rate=tone?.[3]??1;
+    if(tone && profile)id=profile[2];
+    if(android)void mobileAction("speech",{lang,text:value,voice:id,pitch,rate}).catch(()=>warn(tr("Voice unavailable")));
     else if(window.speechSynthesis){
       const line=new SpeechSynthesisUtterance(value);
+      line.pitch=pitch;line.rate=rate;
       line.lang=vi?"vi-VN":"en-US";
       line.voice=speechSynthesis.getVoices().find(v=>v.name===id && v.lang.startsWith(lang))??null;
       speechSynthesis.cancel();speechSynthesis.speak(line);
@@ -440,19 +451,51 @@ function App() {
   const wakeSession=useRef<AbortController|null>(null);
   const [canDownload,allowDownload]=useState(false);
   const [missingPack,setMissingPack]=useState("");
+  const [backgroundWake,setBackgroundWake]=useState(false);
+  const [wakeError,setWakeError]=useState("");
   const [assistantSelected,setAssistantSelected]=useState(false);
   const [offerPlayers,showPlayers]=useState(false);
   const [savedVoice,saveVoice]=useState("");
   useEffect(()=>{
     if(page!=="Settings" || !android || !native)return;
-    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean}>("assistant",{status:true})
-      .then(r=>{setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
+    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean,wakeActive:boolean,wakeError:string}>("assistant",{status:true})
+      .then(r=>{setBackgroundWake(!!r.wakeActive);setWakeError(r.wakeError||"");setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
     check();
+    const poll=section==="wake"?window.setInterval(check,2000):0;
     window.addEventListener("focus",check);
     document.addEventListener("visibilitychange",check);
-    return ()=>{window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check)};
-  },[page]);
-  async function waitForWake(){
+    return ()=>{clearInterval(poll);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check)};
+  },[page,section]);
+  // A separate capture owner lets manual recording and TEC Mini preempt wake listening.
+  useEffect(()=>{
+    if(android||floating||!native||!backgroundWake||!idle)return;
+    let closed=false, mic:Recording|undefined;
+    const listen=async()=>{
+      let failures=0;
+      while(!closed){
+        try{
+          if(!await invoke<boolean>("mini_visible") && !closed){
+            const heard=await record(lang,{current:0},r=>{mic=r;if(closed)r.end(true)},
+              ()=>{},()=>{},undefined,cleanSpeech,undefined,undefined,true,true);
+            mic=undefined;
+            failures=0;
+            if(!closed && wakePhrase(heard)!==undefined){
+              await invoke("panel",{action:"wake"});
+            }
+          }
+        }catch(e){
+          if(closed)return;
+          if(!/MIC_TIMEOUT|MIC_SILENT|MIC_SHORT/.test(String(e)) && !await invoke<boolean>("mini_visible").catch(()=>false) && ++failures>=3){
+            setBackgroundWake(false);setWakeError(String(e));say(notice(e,vi));return;
+          }
+        }
+        await new Promise(resolve=>setTimeout(resolve,closed?0:450));
+      }
+    };
+    void listen();
+    return ()=>{closed=true;mic?.end(true)};
+  },[backgroundWake,idle,lang]);
+  async function waitForWake(test=false){
     if(pending.current || !idle || activeTask || text.trim() || pc)return;
     change("Assistant");
     const session=new AbortController();
@@ -493,13 +536,32 @@ function App() {
     }
     if(session.signal.aborted || document.hidden){say(vi?"Đã dừng nghe câu gọi.":"Wake listening stopped.");return}
     if(next===undefined)return;
+    if(test){say(vi?"Đã nhận câu gọi Tét.":"Wake phrase detected.");return}
     if(!next){void microphone();return}
     const line=naturalLine(next);
     if(handsFree && !destination(line).remote && (quickTarget(command(line).target)||playerFor(line))){
-      showSentVoice(next);await run(undefined,line);
+      queueVoice(line);
     }else{write(next);say(tr("Review the text before continuing."))}
   }
+  const [scheduled,schedule]=useState("");
+  const [seconds,setSeconds]=useState(3);
+  function queueVoice(line:string){
+    write(line);say("");setSeconds(3);schedule(line);
+  }
+  useEffect(()=>{
+    if(!scheduled)return;
+    if(text!==scheduled||!idle||pc||!handsFree||!assistant||activeTask||drawer||apps||document.hidden){schedule("");return}
+    const abort=()=>schedule("");
+    const end=Date.now()+3000;
+    const interval=setInterval(()=>setSeconds(Math.max(1,Math.ceil((end-Date.now())/1000))),150);
+    const timeout=setTimeout(()=>{
+      if(!document.hidden){schedule("");showSentVoice(scheduled);void run(undefined,scheduled)}
+    },3000);
+    document.addEventListener("visibilitychange",abort);
+    return ()=>{clearTimeout(timeout);clearInterval(interval);document.removeEventListener("visibilitychange",abort)};
+  },[scheduled,text,idle,pc,handsFree,assistant,activeTask,drawer,apps]);
   async function microphone(cancel = false) {
+    schedule("");
     if (activeTask) return;
     setMissingPack("");
     if (stop.current) {
@@ -528,7 +590,7 @@ function App() {
       let revision=0;
       const lookup=pc||text.trim()?Promise.resolve():invoke<string[]>("installed")
         .then(list=>{names=list;revision++}).catch(()=>{});
-      const normalize=(line:string)=>text.trim()?cleanSpeech(line):voiceCommand(naturalLine(line),names,pc,website);
+      const normalize=(line:string)=>text.trim()||transport(command(line).target)?cleanSpeech(line):voiceCommand(naturalLine(line),names,pc,website);
       const heard = await record(
         lang,
         level,
@@ -542,7 +604,7 @@ function App() {
         },
         () => setStage("processing"),
         handsFree && !pc && !text.trim() ? (line) =>
-          !!greet(line, vi) || quickTarget(command(line).target) : undefined,
+          !!greet(line, vi) || firstChat(line)||firstVideo(line)||quickTarget(command(line).target) : undefined,
         normalize,
         (line) => {
           if (pc || text.trim()) return false;
@@ -565,8 +627,9 @@ function App() {
           !text.trim() &&
           !pc &&
           (greet(value, vi) ||
-            (!android && firstVideo(value)) || !!playerFor(value) || quickTarget(command(value).target));
-        if (sendVoice.current || automatic) {
+            (!android && (firstVideo(value)||firstChat(value))) || !!playerFor(value) || quickTarget(command(value).target));
+        if(automatic && !sendVoice.current)queueVoice(combined.trim());
+        else if (sendVoice.current) {
           submitted = combined.trim();
           showSentVoice(text.trim()?submitted:heard);
           write("");
@@ -592,7 +655,9 @@ function App() {
   }
   useEffect(() => {
     const back=()=>{
+      if(scheduled){schedule("");return}
       if(wakeSession.current){wakeSession.current.abort();return}
+      if(section){openSection("");return}
       if(drawer){setDrawer(false);return}
       if(floating){closePanel();return}
       if(compact && !activeTask) {
@@ -610,7 +675,7 @@ function App() {
       else say("");
     };
     const showMicrophone=(e:StorageEvent)=>{
-      if(!floating && !android && e.key==="tec.showMicrophone")change("Settings");
+      if(!floating && !android && e.key==="tec.showMicrophone"){change("Settings");openSection("device")}
     };
     window.addEventListener("storage",showMicrophone);
     window.addEventListener("tec-back",back);
@@ -630,6 +695,7 @@ function App() {
   const [desktopBusy, setDesktopBusy] = useState(false);
   useEffect(() => setWindowChoices([]), [text, page, pc]);
   async function run(choice?: string, voiceText?: string) {
+    schedule("");
     if(pending.current)return;
     showPlayers(false);
     const requested=naturalLine(voiceText??text);
@@ -646,18 +712,22 @@ function App() {
       }catch(e){say(notice(e,vi))}finally{pending.current=false}
       return;
     }
-    if(!android && firstVideo(raw)){
+    if(!android && !pc && (firstVideo(raw)||firstChat(raw))){
+      const chat=firstChat(raw);
       pending.current=true;setDesktopBusy(true);
       try{
-        await invoke("first_visible_video");
-        say(vi?"Đã mở video trên YouTube.":"Opened video on YouTube.");
+        await invoke("first_visible_video",{chat});
+        say(chat?(vi?"Đã mở hội thoại trên Messenger.":"Opened Messenger chat."):vi?"Đã mở video trên YouTube.":"Opened video on YouTube.");
         write("");await entries("history",raw);
       }catch(e){
         write(raw);
         say(String(e).includes("UNVERIFIED")?(vi?"Chưa xác nhận được. Hãy kiểm tra tab trước khi thử lại.":"Check the tab before retrying."):
-          (vi?"Mở tab YouTube có video hiển thị và cho phép điều khiển trong tiện ích TEC.":"Show a video in the YouTube tab and allow control in the TEC extension."));
+          chat?(vi?"Mở danh sách chat trên www.messenger.com và cho phép tiện ích TEC điều khiển tab.":"Allow the TEC extension on the www.messenger.com inbox tab."):(vi?"Mở tab YouTube có video hiển thị và cho phép điều khiển trong tiện ích TEC.":"Show a video in the YouTube tab and allow control in the TEC extension."));
       }finally{pending.current=false;setDesktopBusy(false)}
       return;
+    }
+    if(android && firstChat(raw)){
+      say(vi?"Mở danh sách chat Messenger rồi gọi trợ lý nổi.":"Invoke TEC over the Messenger chat list.");return;
     }
     if(android && firstVideo(raw)){
       say(vi?"Gọi trợ lý nổi trên video trong Chrome hoặc YouTube và bật Trợ năng cho TEC.":"Enable TEC Accessibility and invoke the overlay over Chrome or YouTube.");return;
@@ -1029,17 +1099,39 @@ function App() {
     "Chạm micrô và nói “Mở Messenger”. Bạn cũng có thể gõ lệnh rồi nhấn gửi.",
     "Vào Thư viện, chọn ứng dụng và thêm cách gọi riêng, kể cả một chữ cái.",
     "Khi có trình phát đang hoạt động, hãy thử nói “Tạm dừng” hoặc “Bài tiếp theo”.",
-    "Mở Không gian để ghép đôi. Trên điện thoại, chọn PC trước khi gửi lệnh cho máy tính."
+    "Mở Không gian để ghép đôi. Trên điện thoại, chọn PC trước khi gửi lệnh cho máy tính.",
+    "Vào Cài đặt → Gọi TEC bằng giọng nói. Nhấn Thử nói, rồi gọi “Hi Tét”."
   ]:[
     "Tap the microphone and say “Open Messenger”, or type a command and press Send.",
     "Pick an app in Library and add a spoken shortcut, even a single letter.",
     "With a player active, try “Pause” or “Next track”.",
-    "Pair your devices in Space. On your phone, select the PC before sending a command."
+    "Pair your devices in Space. On your phone, select the PC before sending a command.",
+    "In Settings → Wake by voice, select Test and say “Hi TEC”."
   ];
   const touchStart=useRef(0);
   if(compact===undefined)return null;
+  // Prefer different installed speakers. Android often lists local and network copies.
+  const sources=new Map<string,typeof voices[number]>();
+  for(const v of voices){
+    const key=v.id.replace(/[-_](?:local|network|online)$/i,"");
+    if(!sources.has(key)||v.local)sources.set(key,v);
+  }
+  const speakers=Array.from(sources.values()).sort((a,b)=>Number(b.local)-Number(a.local)||a.id.localeCompare(b.id));
+  const profiles=tones.map(([name,style],i)=>{
+    const source=speakers[i%speakers.length];
+    return {name,style,id:"tec-tone-"+i+":"+(source?.id||""),local:source?.local};
+  });
+  const groups=[
+    ["guide",vi?"Hướng dẫn":"Getting started"],["wake",vi?"Gọi TEC bằng giọng nói":"Wake by voice"],
+    ["device",android?(vi?"Trợ lý và quyền":"Assistant and permissions"):(vi?"Micrô và Windows":"Microphone and Windows")],
+    ["voice",vi?"Thư viện giọng đọc":"Voice library"],["music",vi?"Trình phát nhạc":"Music player"],
+    ["prefs",vi?"Tùy chọn":"Preferences"],...android?[]:[["ai","AI"],["browser",vi?"Trình duyệt":"Browser"]]
+  ];
+  const chooser=<button className="cloud-entry" onClick={()=>mobileAction("assistant",{settings:true}).catch(e=>warn(notice(e,vi)))}>
+    <Settings2/><span>{vi?"Chọn trợ lý mặc định":"Choose default assistant"}<small>{assistantSelected?(vi?"Đang dùng TEC":"Using TEC"):(vi?"Ứng dụng mặc định → Trợ lý kỹ thuật số → TEC":"Default apps → Digital assistant → TEC")}</small></span><ArrowUpRight/></button>;
   const walkthrough=<div className="guide" onTouchStart={e=>touchStart.current=e.touches[0].clientX}
-    onTouchEnd={e=>{const dx=touchStart.current-e.changedTouches[0].clientX;if(Math.abs(dx)>48)setStep(i=>(i+Math.sign(dx)+4)%4)}}>
+    onTouchEnd={e=>{const dx=touchStart.current-e.changedTouches[0].clientX;if(Math.abs(dx)>48)setStep(i=>(i+Math.sign(dx)+guide.length)%guide.length)}}>
+                <GuideArt step={step} vi={vi}/>
                 <strong>{vi?"TEC làm được gì?":"What can TEC do?"}</strong>
                 <p aria-live="polite">{guide[step]}</p>
                 {guide.map((_,i)=><button key={i} aria-pressed={i===step} onClick={()=>setStep(i)}>{i+1}</button>)}
@@ -1067,6 +1159,7 @@ function App() {
           {page!=="Welcome" && <button className="hamburger" disabled={!idle} aria-label="Menu" aria-expanded={drawer} onClick={()=>setDrawer(true)}><Menu/></button>}
           <button className="logo" onClick={()=>change("Assistant")}><img src="/logo.svg" alt="TEC"/></button>
           {!android && native && page!=="Welcome" && <button className="mini" title="Ctrl + Alt + T" disabled={!idle} onClick={()=>invoke("panel",{action:"open"}).catch(e=>warn(String(e)))}><PanelsTopLeft/>{vi?"Trợ lý nổi":"Mini assistant"}</button>}
+          {!android && backgroundWake && <button className="mini" onClick={()=>setBackgroundWake(false)}><Mic size={16}/>{vi?"Dừng nghe nền":"Stop wake listening"}</button>}
           <div className="tools">
             <label className="language" title={tr("Recognition language")}>
               <Globe2 size={16} />
@@ -1160,17 +1253,22 @@ function App() {
                   setMissingPack("");say(vi?"Đã yêu cầu Android tải gói. Hãy thử lại sau khi tải xong.":"Download requested from Android. Retry after installation.");
                 }catch(e){say(notice(e,vi))}
               }}>{vi?"Yêu cầu tải gói tiếng Việt":"Request English speech pack"}</button>}
+              {floating && !scheduled && !status && !text && <div className="mini-ideas">
+                {(vi?["Tắt nhạc","Mở video đầu tiên","Mở phiên chat đầu tiên"]:["Stop music","Open first video","Open first chat"]).map(label=>
+                  <button key={label} onClick={()=>{stop.current?.end(true);write(label);say(vi?"Nhấn Gửi để xác nhận.":"Tap Send to confirm.")}}>{label}</button>)}
+              </div>}
+              {scheduled && <button className="primary" onClick={()=>schedule("")}>{vi?"Gửi sau "+seconds+" giây · Hủy":"Sending in "+seconds+"s · Cancel"}</button>}
               {waiting && <button className="primary" onClick={()=>wakeSession.current?.abort()}><Square/>{vi?"Dừng nghe":"Stop listening"}</button>}
               {offerPlayers && idle && <div className="suggestions">{["Spotify","YouTube Music","Zing MP3"].map(name=>
                 <button key={name} onClick={()=>{showPlayers(false);draft((vi?"Mở ":"Open ")+name)}}>{name}</button>)}</div>}
               <h1>{tr(title)}</h1>
-              <div className="subtitle" role="status">
+              <div className="subtitle" role="status" hidden={!!scheduled}>
                 {tr(status) ||
                   (pc
                     ? tr("Run on PC · ") + link.info?.peer.slice(0, 6)
                     : "") ||
                   (recording
-                    ? (vi ? "Nhấn nút gửi hoặc ■ để xem lại." : "Tap Send or ■ to review.")
+                    ? handsFree?(vi?"Lệnh nhanh tự gửi sau 3 giây.":"Quick commands send after 3 seconds."):(vi?"Nhấn Gửi hoặc dừng để xem lại.":"Send or stop to review.")
                     : idle
                       ? vi
                         ? "Nhấn micrô hoặc nhập nội dung bên dưới."
@@ -1302,7 +1400,7 @@ function App() {
                       choose(false);
 
                       showSentVoice("");
-                      write(e.target.value);
+                      schedule("");write(e.target.value);
                       say("");
                     }}
                     onKeyDown={(e) => {
@@ -1431,7 +1529,7 @@ function App() {
         ) : (
           <article key={page}>
             <div className="heading">
-              <h2>{page==="Library"?libraryTitle:page==="Explore"?explore:tr(page)}</h2>
+              <h2>{section?groups.find(([key])=>key===section)?.[1]:page==="Library"?libraryTitle:page==="Explore"?explore:tr(page)}</h2>
               {page === "Notes" ? (
                 <button
                   className="primary"
@@ -1442,7 +1540,7 @@ function App() {
                   {tr("New note")}
                 </button>
               ) : (
-                <button className="page-close" aria-label={tr("Close")} title={tr("Close")} onClick={() => change(trail.current.pop()??"Assistant",true)}>
+                <button className="page-close" aria-label={tr("Close")} title={tr("Close")} onClick={() => section?openSection(""):change(trail.current.pop()??"Assistant",true)}>
                   <X />
                 </button>
               )}
@@ -1450,6 +1548,7 @@ function App() {
             {problem && <p role="alert">{tr(problem)}</p>}
             {page==="Explore"? <section className="explore">
               {walkthrough}
+              {android && chooser}
               <h3>{vi?"Thử một lệnh":"Try a command"}</h3>{suggestions}
               <div className="tiles">{([
                 ["Library",Library,vi?"Ứng dụng và web":"Apps and websites"],
@@ -1477,7 +1576,7 @@ function App() {
                 write={write}
                 lang={lang}
                 permission={!!link.remote?.permissions.includes("ai")}
-                settings={() => change(android ? "Space" : "Settings")}
+                settings={() => {change(android ? "Space" : "Settings");if(!android)openSection("ai")}}
                 useText={(s) => {
                   target(false);
                   draft(s);
@@ -1495,7 +1594,12 @@ function App() {
               />
             ) : page === "Settings" ? (
               <>
-                <details className="tutorial"><summary>{vi?"Hướng dẫn sử dụng":"Getting started"}</summary>{walkthrough}</details>
+                {section==="guide" && <>{walkthrough}{android && chooser}</>}
+                {!section && <div className="settings-index">
+                {groups.map(([key,title],index)=>{
+                  const Icon=[Library,AudioLines,Settings2,Mic,Power,Settings2,Sparkles,ArrowUpRight][index];
+                  return <button key={key} onClick={e=>{e.currentTarget.closest(".settings-index")?.parentElement?.scrollTo(0,0);openSection(key)}}><Icon/><span>{title}</span><span aria-hidden>›</span></button>
+                })}
                 <button className="cloud-entry" onClick={() => change("Cloud")}>
                   <Cloud size={18} />
                   <span>
@@ -1512,7 +1616,8 @@ function App() {
                   <Library size={20}/><span>{libraryTitle}<small>{vi?"Cách gọi, lệnh và thao tác đã học":"Voice aliases, commands and learned actions"}</small></span>
                   <ArrowUpRight size={16}/>
                 </button>
-                {android ? (
+                </div>}
+                {section==="device" && android ? (
                   <section className="panel">
                     <div>
                       <span>{vi?"Gợi ý tên ứng dụng đã cài":"Installed app hints"}<small>{vi?"Chia sẻ tên ứng dụng với dịch vụ giọng nói Android nếu được hỗ trợ. Dịch vụ có thể dùng mạng.":"Share app names with supported Android speech services. They may use the network."}</small></span>
@@ -1566,25 +1671,25 @@ function App() {
                         <ArrowUpRight />
                       </button>
                     </div>
-                    <div className={vi ? "access-guide" : undefined}>
+                    <div className="access-guide">
                       <span role="status">{access===true ? (vi?"Trợ năng đã bật":"Accessibility enabled") :
                         access===false ? (vi?"Trợ năng chưa bật cho TEC":"Access not granted or Accessibility is off") :
                         (vi?"Chưa rõ trạng thái Trợ năng":"Accessibility status unavailable")}
-                        {access!==true && (vi ? <small>Bạn vẫn có thể mở ứng dụng.</small> : <small>Launching apps needs no Accessibility access. If Android denies access and you trust TEC, open App info → ⋮ → Allow restricted settings if available, then enable TEC in Accessibility.</small>)}
+                        {access!==true && <small>{vi?"Mở ứng dụng không cần Trợ năng.":"Opening apps does not require Accessibility."}</small>}
                       </span>
-                      {vi && access!==true && (
+                      {access!==true && (
                         <details>
-                          <summary>Nếu Android chặn quyền</summary>
+                          <summary>{vi?"Nếu Android chặn quyền":"If Android blocks access"}</summary>
                           <small>
-                            Chỉ tiếp tục nếu bạn tin tưởng TEC. Mở Thông tin ứng dụng,
+                            {vi?<>Chỉ tiếp tục nếu bạn tin tưởng TEC. Mở Thông tin ứng dụng,
                             nhấn ⋮ rồi chọn “Cho phép cài đặt bị hạn chế” (nếu có).
-                            Sau đó, bật TEC trong mục Trợ năng.
+                            Sau đó, bật TEC trong mục Trợ năng.</>:"Only if you trust TEC, open App info → ⋮ → Allow restricted settings (if available). Then enable TEC under Accessibility."}
                           </small>
                         </details>
                       )}
                       {access!==true && (
                         <button className="link" onClick={()=>mobileAction("permissions").catch(e=>warn(notice(e,vi)))}>
-                          {vi ? <>Thông tin ứng dụng <ArrowUpRight /></> : "App info"}
+                          {vi?"Thông tin ứng dụng":"App info"}<ArrowUpRight/>
                         </button>
                       )}
                     </div>
@@ -1605,7 +1710,9 @@ function App() {
                     </div>
                   </section>
                 ) : null}
-                {!android && (
+                {section==="ai" && !android && <AISettings/>}
+                {section==="browser" && !android && <BrowserSettings vi={vi}/>}
+                {section==="device" && !android && (
                   <>
                     <h3>{tr("Voice input")}</h3>
                     <section className="panel">
@@ -1640,8 +1747,7 @@ function App() {
                         </span>
                       </div>
                     </section>
-                    <AISettings />
-                    <BrowserSettings vi={vi} />
+
                     <h3>Windows</h3>
                     <section className="panel">
                       <div>
@@ -1695,7 +1801,7 @@ function App() {
                     </section>
                   </>
                 )}
-                <h3>{tr("Preferences")}</h3>
+                {section==="prefs" && <>
                 <section className="panel">
                   <div>
                     <Moon />
@@ -1713,11 +1819,11 @@ function App() {
                   <div>
                     <AudioLines />
                     <span>
-                      {vi ? "Phản hồi ngay khi nói" : "Quick voice replies"}
+                      {vi ? "Tự gửi sau 3 giây" : "Send after 3 seconds"}
                       <small>
                         {vi
-                          ? "Tự gửi lời chào, hỏi giờ và mở ứng dụng hoặc trang HTTPS trên thiết bị này sau khi nói."
-                          : "Automatically submit greetings, time checks and requests to open apps or HTTPS sites after dictation."}
+                          ? "Tự gửi lệnh cục bộ được hỗ trợ. Sửa nội dung hoặc nhấn Hủy để dừng."
+                          : "Send supported local commands automatically. Edit or cancel to stop."}
                       </small>
                     </span>
                     <button
@@ -1725,7 +1831,7 @@ function App() {
                       className="toggle"
                       role="switch"
                       aria-label={
-                        vi ? "Phản hồi ngay khi nói" : "Quick voice replies"
+                        vi ? "Tự gửi sau 3 giây" : "Send after 3 seconds"
                       }
                       aria-checked={handsFree}
                       onClick={() => {
@@ -1753,29 +1859,54 @@ function App() {
                     </button>
                   </div>
                 </section>
-                <section className="voices">
-                  <h3>{vi?"Trình phát nhạc":"Music player"}</h3>
+                </>}
+                {section==="music" && <section className="voices"><GuideArt step={2} vi={vi}/>
                   <select aria-label={vi?"Trình phát nhạc":"Music player"} value={player} onChange={e=>{localStorage.player=e.target.value;setPlayer(e.target.value)}}>
                     <option value="">{vi?"Phiên đang hoạt động":"Active session"}</option>
                     {["Spotify","YouTube Music","Zing MP3"].map(name=><option key={name}>{name}</option>)}
                   </select>
-                  <h3>{vi?"Thư viện giọng đọc":"Voice library"}</h3>
+                </section>}
+                {section==="voice" && <section className="voices">
+                  {vi && <p>{speakers.length?"Có "+speakers.length+" giọng hệ thống sau khi gộp các bản trùng tên. ":"Đang dùng giọng mặc định. "}Sáu kiểu đọc kết hợp các giọng có sẵn với tốc độ và cao độ riêng.</p>}
+                  <button className="save-voice" onClick={()=>{localStorage.setItem(voiceKey,voice);saveVoice(voiceKey)}}>{savedVoice===voiceKey?(vi?"Đã lưu":"Saved"):(vi?"Lưu giọng":"Save voice")}</button>
                   <div className="voice-list">
-                  {[{id:"",local:false},...voices].map(v=>
+                  {[...vi?profiles:[],{id:"",local:false},...voices].map((v,i)=>
                     <div key={v.id}>
                       <label><input type="radio" name="speaker" checked={voice===v.id} onChange={()=>{setVoice(v.id);saveVoice("")}}/>
-                        <span>{v.id||(vi?"Giọng mặc định":"System voice")}
-                        <small>{lang.toUpperCase()} · {v.id?(v.local?(vi?"Trên máy":"On device"):(vi?"Cần mạng":"Online")):(vi?"Theo hệ thống":"System default")}</small></span></label>
+                        <span>{vi && i<6?profiles[i].name:v.id?(vi?(["Trúc","Quân","Linh","Huy","Ngọc","Tùng","Thảo","Hải","Vy","Nam"][i-7]||"Giọng "+(i-6)):v.id):(vi?"Giọng mặc định":"System voice")}
+                        <small>{lang.toUpperCase()} · {vi && i<6?profiles[i].style+(v.local===undefined?"":v.local?" · Trên máy":" · Cần mạng"):v.id?(v.local?(vi?"Trên máy":"On device"):(vi?"Cần mạng":"Online")):(vi?"Theo hệ thống":"System default")}</small></span></label>
                       <button onClick={()=>readAloud(vi?"Xin chào, mình là TEC.":"Hello, I’m TEC.",v.id)}>{vi?"Nghe thử":"Preview"}</button>
                     </div>)}
                   </div>
-                  <button onClick={()=>{localStorage.setItem(voiceKey,voice);saveVoice(voiceKey)}}>{savedVoice===voiceKey?(vi?"Đã lưu":"Saved"):(vi?"Lưu giọng":"Save voice")}</button>
-                  <h3>{vi?"Gọi TEC bằng giọng nói":"Wake by voice"}</h3>
-                  <p>{vi?"Chờ “TEC ơi” tối đa 5 phút khi TEC ở phía trước. Chỉ nhận dạng câu gọi trên máy. Lệnh tiếp theo dùng dịch vụ giọng nói thông thường.":"Listen locally for “Hey TEC” for up to five minutes with TEC in focus. Follow-up commands use normal speech recognition."}</p>
+                  {android && <button onClick={()=>mobileAction("assistant",{ttsSettings:true}).catch(e=>warn(notice(e,vi)))}>{vi?"Quản lý giọng Android":"Manage Android voices"}<ArrowUpRight/></button>}
+                </section>}
+                {section==="wake" && <section className="voices">
+                  <GuideArt step={4} vi={vi}/>
+                  {!android && <>
+                    <p>{vi?"Giữ TEC chạy trên Windows. Khi dùng ứng dụng khác, gọi “Hi Tét”, “Này Tét” hoặc “Tét ơi”, chờ TEC Mini rồi nói lệnh. Micrô và mô hình ngoại tuyến sẽ sử dụng pin và CPU.":"Keep TEC running and say “Hey TEC” in another app. Wait for TEC Mini, then speak. The local microphone and speech model use CPU and battery."}</p>
+                    <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
+                      <button className="toggle" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={()=>{setBackgroundWake(!backgroundWake);setWakeError("")}}><i/></button>
+                    </label>
+                    {wakeError && <p role="alert">{notice(wakeError,vi)}</p>}
+                  </>}
+                  {android && <>{chooser}
+                    <p>{vi?"Bật để gọi “Hi Tét”, “Này Tét” hoặc “Tét ơi” khi đang dùng ứng dụng khác. Chờ bảng nổi rồi nói lệnh.":"Say “Hi TEC” or “Hey TEC” while using another app. Wait for the panel before speaking a command."}</p>
+                    <p>{vi?"Cần Android 12+, micrô và nhận dạng trên thiết bị. Tạm dừng khi khóa máy. Nghe nền tốn pin, có thể dừng từ thông báo.":"Requires Android 12+, microphone access and on-device speech. Pauses when locked. Listening uses battery. Stop from the notification."}</p>
+                    <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
+                      <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={async()=>{
+                        try{await mobileAction("assistant",{backgroundWake:!backgroundWake,lang});setBackgroundWake(!backgroundWake);warn("")}
+                        catch{warn(vi?"Chọn TEC làm trợ lý, cấp quyền micrô và thử nhận dạng trên máy trước.":"Select TEC, allow microphone access and test on-device speech first.")}
+                      }}><i/></button>
+                    </label>
+                    {wakeError && <p role="alert">{notice(wakeError,vi)}</p>}
+                    {canDownload && <button onClick={()=>mobileAction("voice",{op:"download",lang}).catch(e=>warn(notice(e,vi)))}>{vi?"Tải gói tiếng Việt":"Download English speech pack"}</button>}
+                  </>}
+                  <button onClick={()=>void waitForWake(true)}>{vi?"Thử nói “Hi Tét”":"Test “Hi TEC”"}</button>
+                  <p>{vi?"Chỉ thử trong TEC · 5 phút. Câu gọi được xử lý trên máy. Lệnh tiếp theo dùng dịch vụ nhận dạng thông thường.":"In-app session · 5 minutes. Wake detection is local. Follow-up commands use normal speech recognition."}</p>
                   {text.trim() || pc || activeTask ? <p>{vi?"Hãy hoàn tất bản nháp, kết thúc tác vụ và chọn thiết bị này.":"Finish drafts and tasks and select this device first."}</p>:
                     <button onClick={()=>void waitForWake()}>{vi?"Bắt đầu chờ “TEC ơi”":"Listen for “Hey TEC”"}</button>}
-                </section>
-                <p>
+                </section>}
+                {section==="prefs" && <p>
                   {tr(
                     "Notes and the last 100 commands are stored on this device.",
                   )}{" "}
@@ -1784,7 +1915,7 @@ function App() {
                         "Voice input uses the Android speech service, which may use the network.",
                       )
                     : tr("Voice recordings are temporary.")}
-                </p>
+                </p>}
               </>
             ) : (
               <>
@@ -1977,3 +2108,19 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+
+function GuideArt({step,vi}:{step:number,vi:boolean}){
+  const Icon=[Mic,BookOpen,AudioLines,Monitor,Mic][step];
+  const title=(vi?["Mở Messenger","A · Apexbolt","Tạm dừng","PC của tôi","Hi Tét"]:["Open Messenger","A · Apexbolt","Pause","My PC","Hi TEC"])[step];
+  return <svg viewBox="0 0 300 146" className="guide-art" aria-hidden="true">
+    <rect x="101" y="5" width="98" height="135" rx="18" fill="#0f2136" stroke="#7294b1" strokeWidth="2"/>
+    <path d="M141 13h18M137 133h26" stroke="#99b8cf" strokeWidth="3" strokeLinecap="round"/>
+    {step===4&&<><path d="M201 34v20" stroke="#56d5f7" strokeWidth="4"/><circle cx="201" cy="44" r="18" fill="#54bdff44" className="pulse"/></>}
+    <circle cx="150" cy="57" r="29" fill="#3e70be66"/><Icon x="135" y="42" width="30" height="30" color="#9bedff"/>
+    <rect x="109" y="99" width="82" height="25" rx="12" fill="#435776"/>
+    {Array.from({length:15},(_,i)=><path key={i} d={'M'+(115+i*5)+' 112v'+(Math.sin(i*1.5)*7)} stroke={i<8?"#51eee2":"#d7acff"} strokeWidth="3" strokeLinecap="round"/>)}
+    <rect x="4" y="62" width="121" height="31" rx="14" fill="#4259ba"/>
+    <text x="64" y="82" textAnchor="middle" fontSize="12" fill="white">{title}</text>
+    {step===3?<Monitor x="188" y="29" width="104" height="88" color="#6298df"/>:<circle cx="181" cy="112" r="13" fill="#7bdcff44" className="pulse"/>}
+  </svg>
+}
