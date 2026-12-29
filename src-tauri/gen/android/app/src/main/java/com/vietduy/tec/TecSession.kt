@@ -53,6 +53,7 @@ class TecSessionService : VoiceInteractionSessionService() {
 class TecSession(private val host: Context) : VoiceInteractionSession(host) {
     private val speech = InlineSpeech(host)
     private lateinit var panel: WebView
+    private lateinit var ripple: ActivationRipple
     private var loaded = false
     private var visible = false
     private var generation = 0
@@ -82,7 +83,12 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         }
         // WebView ignores padding for its HTML viewport. Resize its parent
         // so the keyboard cannot cover the input or send button.
-        val container = android.widget.FrameLayout(host).apply { addView(panel) }
+        ripple=ActivationRipple(host)
+        if(visible && failed==null && resume==null)ripple.play()
+        val container = android.widget.FrameLayout(host).apply {
+            addView(panel)
+            addView(ripple)
+        }
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
             val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout())
@@ -119,6 +125,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         WakeListener.current?.pauseMic()
         InlineSpeech.foreground?.background()
         visible = true
+        if(::ripple.isInitialized && failed==null && resume==null)ripple.play()
         if (loaded) begin()
     }
 
@@ -190,8 +197,12 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         if(!visible && !WakeListener.panel && generation==key+1 && !locked() &&
                             assistant!=null && TecVoiceService.current===assistant){
-                            val sent=runCatching{service.firstVideo(target=="firstChat",query)}.getOrDefault(false)
-                            if(!sent)runCatching{assistant.showSession(Bundle().apply{putString("failed",target)},0)}
+                            service.selectVisible(target=="firstChat",query,cmd.optInt("position",1),cmd.optString("contact"),
+                                { !visible && !WakeListener.panel && generation==key+1 && TecVoiceService.current===assistant }
+                            ){sent->
+                                if(!sent && !locked() && !WakeListener.panel)
+                                    runCatching{assistant.showSession(Bundle().apply{putString("failed",target)},0)}
+                            }
                         }
                     },450)
                     return
@@ -243,6 +254,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         generation++
         speech.background()
         if (loaded) panel.evaluateJavascript("endPanel()", null)
+        if(::ripple.isInitialized)ripple.stop()
         super.onHide()
     }
 

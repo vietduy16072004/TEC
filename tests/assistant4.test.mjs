@@ -47,15 +47,23 @@ test("the wake phrase must be at the start and have a word boundary",()=>{
   assert.equal(wakePhrase("Hey technology"),undefined);
 });
 
-import {firstChat} from "../src/commands.ts";
+import {firstChat,chatSelection} from "../src/commands.ts";
 test("stop playback, wake pronunciations and conversation intents",()=>{
   for(const phrase of ["Stop","Stop music.","Dừng nhạc","Tắt nhạc","Dừng"])assert.equal(command(phrase).target,"pause");
   for(const phrase of ["mở tin nhắn đầu tiên","mở phiên chat","mở phin chát","mở tin nhắn đầu tiên trên AB","mở phiên chat đầu tiên của Messenger","mở phiêu chát đầu tiên","open first chat"])assert.ok(firstChat(phrase));
-  for(const phrase of ["mở tin nhắn của An","đừng mở phiên chat","mở phiên chat rồi gửi"])assert.ok(!firstChat(phrase));
+  for(const phrase of ["mở tin nhắn thứ 0","đừng mở phiên chat","mở phiên chat rồi gửi"])assert.ok(!firstChat(phrase));
   assert.notEqual(command("stop Chrome").target,"pause");
 });
 
 test("Hi Tét is a standalone wake phrase",()=>{
   assert.equal(wakePhrase("HI TÉT!".normalize("NFD")),"");
   for(const phrase of ["Này Tét","Tét ơi","Hi TEC","Hey TEC, play","Hi Tét mở AB","Hi Tết"])assert.equal(wakePhrase(phrase),undefined);
+});
+
+test("chat positions and explicit names survive app qualifiers",()=>{
+  for(const [line,n] of [["Mở tin nhắn thứ hai",2],["mở tin nhắn 3",3],["mở phiên chat thứ tư",4],["mở tin nhắn số 5 trên AB",5],["open the second chat",2]]){
+    assert.equal(chatSelection(line)?.position,n);
+  }
+  assert.equal(chatSelection("Cuộn xuống mở tin nhắn của An Nguyễn trên Messenger")?.contact,"An Nguyễn");
+  assert.equal(chatSelection("Mở tin nhắn thứ hai rồi gửi"),undefined);
 });

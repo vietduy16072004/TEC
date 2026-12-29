@@ -9,7 +9,7 @@ import {
   Sparkles,
   AudioLines,
   ArrowUpRight,
-  BookOpen,
+  Music2, ShieldCheck, BookOpen,
   Check,
   ChevronDown,
   Clock3,
@@ -37,7 +37,7 @@ import { CloudPanel } from "./Cloud";
 import { AISettings, Intelligence } from "./Intelligence";
 import { Compass, Menu, PanelsTopLeft } from "lucide-react";
 import { animateWave } from "./wave";
-import { playerFor, destination, wakePhrase, chatApp, firstChat, firstVideo, naturalLine, quickTarget, transport } from "./commands";
+import { playerFor, destination, wakePhrase, chatApp, chatSelection, firstChat, firstVideo, naturalLine, quickTarget, transport } from "./commands";
 import { record, mobileAction, notice, type Recording } from "./voice";
 import { command } from "./commands";
 import "./style.css";
@@ -544,18 +544,22 @@ function App() {
   }
   const [scheduled,schedule]=useState("");
   const [seconds,setSeconds]=useState(2);
+  const voiceDue=useRef({line:"",time:0});
+  const [inProgress,setInProgress]=useState(0);
+  const spokenKey=(line:string)=>line.trim().toLowerCase().replace(/[.!?…]+$/u,"");
   function queueVoice(line:string){
+    if(voiceDue.current.line!==spokenKey(line))voiceDue.current={line:spokenKey(line),time:Date.now()+2000};
     write(line);say("");setSeconds(2);schedule(line);
   }
   useEffect(()=>{
     if(!scheduled)return;
     if(text!==scheduled||!idle||pc||!handsFree||!assistant||activeTask||drawer||apps||document.hidden){schedule("");return}
     const abort=()=>schedule("");
-    const end=Date.now()+2000;
+    const end=voiceDue.current.time;
     const interval=setInterval(()=>setSeconds(Math.max(1,Math.ceil((end-Date.now())/1000))),150);
     const timeout=setTimeout(()=>{
       if(!document.hidden){schedule("");showSentVoice(scheduled);void run(undefined,scheduled)}
-    },2000);
+    },Math.max(0,end-Date.now()));
     document.addEventListener("visibilitychange",abort);
     return ()=>{clearTimeout(timeout);clearInterval(interval);document.removeEventListener("visibilitychange",abort)};
   },[scheduled,text,idle,pc,handsFree,assistant,activeTask,drawer,apps]);
@@ -570,6 +574,7 @@ function App() {
       return;
     }
     if (!idle || pending.current) return;
+    voiceDue.current={line:"",time:0};
     reviewVoice.current = false;
     sendVoice.current = false;
     setSendingVoice(false);
@@ -589,7 +594,7 @@ function App() {
       let revision=0;
       const lookup=pc||text.trim()?Promise.resolve():invoke<string[]>("installed")
         .then(list=>{names=list;revision++}).catch(()=>{});
-      const normalize=(line:string)=>text.trim()||transport(command(line).target)?cleanSpeech(line):voiceCommand(naturalLine(line),names,pc,website);
+      const normalize=(line:string)=>firstChat(line)||firstVideo(line)?naturalLine(line):text.trim()||transport(command(line).target)?cleanSpeech(line):voiceCommand(naturalLine(line),names,pc,website);
       const heard = await record(
         lang,
         level,
@@ -599,6 +604,11 @@ function App() {
         },
         (line, amp) => {
           preview(line);
+          if(handsFree && !pc && !text.trim() && !reviewVoice.current && !sendVoice.current && line && !destination(line).remote &&
+              (quickTarget(command(line).target)||playerFor(line)||(!android&&(firstChat(line)||firstVideo(line))))){
+            if(voiceDue.current.line!==spokenKey(line))voiceDue.current={line:spokenKey(line),time:Date.now()+2000};
+            setInProgress(Math.max(0,Math.ceil((voiceDue.current.time-Date.now())/1000))||-1);
+          }else{voiceDue.current={line:"",time:0};setInProgress(0)}
           bars((prev) => [...prev.slice(-37), amp]);
         },
         () => setStage("processing"),
@@ -614,9 +624,9 @@ function App() {
         },
         ()=>revision,
       );
-      if(heard && !greet(heard,vi) && !text.trim()){
+      if(heard && !greet(heard,vi) && !text.trim() && !firstChat(heard) && !firstVideo(heard) && command(heard).target==="app"){
         preview(normalize(heard));
-        await Promise.race([lookup,new Promise(resolve=>setTimeout(resolve,launchCandidate(heard) || /^(?:open|launch|mở|bật|đóng|close) /iu.test(commandLine(heard))?1200:180))]);
+        await Promise.race([lookup,new Promise(resolve=>setTimeout(resolve,launchCandidate(heard) || /^(?:open|launch|mở|bật|đóng|close) /iu.test(commandLine(heard))?180:80))]);
       }
       const value = destination(heard).remote ? heard : normalize(heard);
       if (heard && !value) throw Error("MIC_TIMEOUT");
@@ -645,7 +655,7 @@ function App() {
     } finally {
       pending.current = false;
       stop.current = null;
-      preview("");
+      setInProgress(0);preview("");
       setStage("idle");
     }
     // Pass the final transcript to the dispatcher directly. Do not wait for
@@ -718,7 +728,7 @@ function App() {
       }
       pending.current=true;setDesktopBusy(true);
       try{
-        await invoke("first_visible_video",{chat});
+        await invoke("first_visible_video",{chat,...chatSelection(raw)});
         say(chat?(vi?"Đã mở hội thoại trên Messenger.":"Opened Messenger chat."):vi?"Đã mở video trên YouTube.":"Opened video on YouTube.");
         write("");await entries("history",raw);
       }catch(e){
@@ -1259,6 +1269,9 @@ function App() {
                 {(vi?["Tắt nhạc","Mở video đầu tiên","Mở phiên chat đầu tiên"]:["Stop music","Open first video","Open first chat"]).map(label=>
                   <button key={label} onClick={()=>{stop.current?.end(true);write(label);say(vi?"Nhấn Gửi để xác nhận.":"Tap Send to confirm.")}}>{label}</button>)}
               </div>}
+              {!!inProgress && !scheduled && <button className="primary" onClick={()=>{reviewVoice.current=true;setInProgress(0)}}>
+                {inProgress<0?(vi?"Đang xác nhận… · Hủy":"Finalizing… · Cancel"):vi?"Gửi sau "+inProgress+" giây · Hủy":"Sending in "+inProgress+"s · Cancel"}
+              </button>}
               {scheduled && <button className="primary" onClick={()=>schedule("")}>{vi?"Gửi sau "+seconds+" giây · Hủy":"Sending in "+seconds+"s · Cancel"}</button>}
               {waiting && <button className="primary" onClick={()=>wakeSession.current?.abort()}><Square/>{vi?"Dừng nghe":"Stop listening"}</button>}
               {offerPlayers && idle && <div className="suggestions">{["Spotify","YouTube Music","Zing MP3"].map(name=>
@@ -1599,7 +1612,7 @@ function App() {
                 {section==="guide" && <>{walkthrough}{android && chooser}</>}
                 {!section && <div className="settings-index">
                 {groups.map(([key,title],index)=>{
-                  const Icon=[Library,AudioLines,Settings2,Mic,Power,Settings2,Sparkles,ArrowUpRight][index];
+                  const Icon=[BookOpen,AudioLines,android?ShieldCheck:Monitor,Volume2,Music2,Settings2,Sparkles,Globe2][index];
                   return <button key={key} onClick={e=>{e.currentTarget.closest(".settings-index")?.parentElement?.scrollTo(0,0);openSection(key)}}><Icon/><span>{title}</span><span aria-hidden>›</span></button>
                 })}
                 <button className="cloud-entry" onClick={() => change("Cloud")}>
@@ -1893,7 +1906,7 @@ function App() {
                   </>}
                   {android && <>{chooser}
                     <p>{vi?"Bật để gọi “Hi Tét” khi đang dùng ứng dụng khác. Chờ bảng nổi rồi nói lệnh.":"Say “Hi Tét” while using another app. Wait for the panel before speaking a command."}</p>
-                    <p>{vi?"Cần Android 12+, micrô và TEC làm trợ lý mặc định. Tạm dừng khi khóa máy. Nghe nền tốn pin, có thể dừng từ thông báo.":"Requires Android 12+, microphone access and TEC as default assistant. Pauses when locked. Listening uses battery. Stop from the notification."}</p>
+                    <p>{vi?"Cần Android 12+, micrô và TEC làm trợ lý mặc định. Khi bật, micrô chờ âm thanh và Android hiện chấm xanh. TEC chỉ phân tích câu gọi khi có âm thanh. Khóa máy để tạm dừng hoặc dừng từ thông báo.":"Requires Android 12+, microphone access and TEC as default assistant. Android shows the microphone indicator while waiting for sound. Wake recognition runs during sound and pauses when locked. Stop from the notification."}</p>
                     <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
                       <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={async()=>{
                         try{await mobileAction("assistant",{backgroundWake:!backgroundWake,lang});setBackgroundWake(!backgroundWake);warn("")}

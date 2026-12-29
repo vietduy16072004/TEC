@@ -178,7 +178,7 @@ class InlineSpeech(private val host:android.content.Context) {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,750L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,420L)
             if(lang.startsWith("en")) speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
             if(Build.VERSION.SDK_INT>=33) {
                 val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt")

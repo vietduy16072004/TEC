@@ -201,7 +201,12 @@ async function operate(job) {
         const x=a.getBoundingClientRect(), y=b.getBoundingClientRect();
         return x.top-y.top || x.left-y.left;
       });
-      const first = candidates[0], index=nodes.indexOf(first);
+      const unique = candidates.filter((el,i)=>candidates.findIndex(x=>x.href===el.href)===i);
+      const normalize = s=>s.normalize("NFC").trim().toLowerCase();
+      const matches = job.firstChat && job.contact ? unique.filter(el=>
+        normalize((el.innerText || el.getAttribute("aria-label") || "").split(/[\\n,]/)[0])===normalize(job.contact)) : [];
+      const first = job.contact ? (matches.length===1?matches[0]:null) : unique[(job.position||1)-1];
+      const index=nodes.indexOf(first);
       const choice=controls[index];
       nodes.length=controls.length=0;
       if (first) { nodes.push(first); controls.push(choice); }
@@ -212,7 +217,7 @@ async function operate(job) {
         nodes.push(null);
       }
     const scope =
-      (job.firstChat?"first-chat|":job.firstVideo?"first-video|":"") + location.origin +
+      (job.firstChat && (job.position>1 || job.contact)?"selected-chat|":job.firstChat?"first-chat|":job.firstVideo?"first-video|":"") + location.origin +
       "|" +
       performance.timeOrigin +
       "|" +

@@ -49,7 +49,7 @@ class SpotifyControls : AccessibilityService() {
         val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
         val result = mutableListOf<AccessibilityNodeInfo>()
         queue.add(root)
-        while (queue.isNotEmpty() && result.size < 500) {
+        while (queue.isNotEmpty() && result.size < 900) {
             val node = queue.removeFirst()
             if (node.packageName?.toString() != pkg) continue
             result.add(node)
@@ -73,9 +73,14 @@ class SpotifyControls : AccessibilityService() {
     }
 
     // Read the foreground app after the assistant window yields focus.
-    fun firstVideo(chat:Boolean=false, requested:String=""):Boolean {
+    fun selectVisible(chat:Boolean,requested:String,position:Int,contact:String,
+                      valid:()->Boolean,done:(Boolean)->Unit){
         val guard=getSystemService(android.app.KeyguardManager::class.java)
-        if(active!=null || guard.isDeviceLocked || guard.isKeyguardLocked)return false
+        val seen=mutableSetOf<String>()
+        var originalWindow:Int?=null
+        var pages=0
+        var retries=0
+        fun allowed()=valid() && connected===this && active==null && !guard.isDeviceLocked && !guard.isKeyguardLocked
         fun foreground():AccessibilityNodeInfo? {
             val current=rootInActiveWindow
             if(current!=null && current.packageName?.toString()!=packageName)return current
@@ -84,20 +89,57 @@ class SpotifyControls : AccessibilityService() {
                 else window.root?.takeUnless{it.packageName?.toString()==packageName}
             }
         }
-        val root=foreground() ?: return false
-        val pkg=root.packageName?.toString() ?: return false
-        val messenger=pkg=="com.facebook.orca"
-        if(chat){
-            if(!messenger && pkg !in apexPackages())return false
-            if(requested.isNotEmpty() && requested!=(if(messenger)"messenger" else "ab"))return false
-        }else if(pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return false
+        fun attempt(){
+            if(!allowed())return
+            val result=runCatching{
+                val root=foreground() ?: return@runCatching "retry"
+                if(originalWindow==null)originalWindow=root.windowId
+                if(root.windowId!=originalWindow)return@runCatching "missing"
+                val pkg=root.packageName?.toString()?:return@runCatching "retry"
+                val messenger=pkg=="com.facebook.orca"
+                if(chat){
+                    if(!messenger && pkg !in apexPackages())return@runCatching "missing"
+                    if(requested.isNotEmpty() && requested!=(if(messenger)"messenger" else "ab"))return@runCatching "missing"
+                }else if(pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return@runCatching "missing"
+                val visible=nodes(root,pkg).filter{!it.isPassword && it.isEnabled}
+                val rows=selectionRows(visible,chat,pkg)
+                if(rows.isEmpty())return@runCatching "retry"
+                val matches=if(contact.isNotBlank())rows.filter{it.title.equals(contact,true)} else emptyList()
+                if(matches.size>1)return@runCatching "missing"
+                val index=if(contact.isNotBlank())matches.singleOrNull() else if(!chat || pages==0 && position<=rows.size)
+                    rows.getOrNull(position-1) else rows.firstOrNull{seen.add(it.identity) && seen.size==position}
+                if(!allowed() || foreground()?.windowId!=root.windowId)return@runCatching "missing"
+                if(index!=null){
+                    val n=index.node
+                    if(!n.refresh() || n.box()!=index.bounds || !n.isVisibleToUser || !n.isEnabled ||
+                        n.packageName?.toString()!=pkg || n.labels()!=index.labels)return@runCatching "missing"
+                    return@runCatching if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK))"clicked" else "missing"
+                }
+                if(!chat || pages>=6)return@runCatching "missing"
+                val list=generateSequence(rows.first().node.parent){it.parent}.take(12).firstOrNull{
+                    it.isScrollable && it.packageName?.toString()==pkg &&
+                    it.actionList.any{action->action.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD}
+                }?:return@runCatching "missing"
+                if(list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))"scroll" else "missing"
+            }.getOrDefault("missing")
+            when {
+                result=="scroll"->{pages++;retries=0;handler.postDelayed({attempt()},550)}
+                result=="retry" && retries++<2->handler.postDelayed({attempt()},220)
+                else->done(result=="clicked")
+            }
+        }
+        if(position in 1..99 && contact.length<=128)attempt() else done(false)
+    }
+
+    private fun AccessibilityNodeInfo.box()=android.graphics.Rect().also{getBoundsInScreen(it)}
+    private data class Row(val node:AccessibilityNodeInfo,val bounds:android.graphics.Rect,
+        val labels:List<String>,val title:String,val identity:String)
+    private fun selectionRows(visible:List<AccessibilityNodeInfo>,chat:Boolean,pkg:String):List<Row>{
         val screen=resources.displayMetrics
-        fun AccessibilityNodeInfo.box()=android.graphics.Rect().also{getBoundsInScreen(it)}
-        val visible=nodes(root,pkg).filter{!it.isPassword && it.isEnabled}
         val filters=Regex("""^(tất cả|chưa đọc|nhóm|all|unread|groups)(?:,|$)""")
         val below=if(chat)visible.filter{it.labels().any(filters::containsMatchIn) && it.box().bottom<screen.heightPixels*.65}
             .maxOfOrNull{it.box().bottom}?:0 else 0
-        val video=Regex("""lượt xem|views?\b|danh sách kết hợp|tuyển tập|\bmix[ :]|playlist|video renderer|video_title|video_thumbnail""")
+        val video=Regex("""lượt xem|views?\b|\b\d+(?:[.,]\d+)?\s*(?:tr|n|nghìn|triệu|tỷ)\b.*\b(?:năm|tháng|tuần|ngày|giờ) trước|phút.*giây|danh sách kết hợp|tuyển tập|\bmix[ :]|playlist|video renderer|video_title|video_thumbnail""")
         val duration=Regex("""\b\d{1,2}:\d{2}\b|\b\d+ (?:minutes?|seconds?|phút|giây)\b""")
         val stamp=Regex("""\b\d{1,2}:\d{2}\b|\b(?:th ?[2-7]|cn|mon|tue|wed|thu|fri|sat|sun|yesterday|hôm qua|\d+ ?(?:phút|giờ|min|hours?|m|h|d))\b|(?:bạn|you):|thread_item|conversation_item|chat_row""")
         val blocked=Regex("""sponsored|được tài trợ|quảng cáo|advertisement|\bad\b|^shorts\b|thêm tin|meta ai|new message|tin nhắn mới""")
@@ -106,26 +148,34 @@ class SpotifyControls : AccessibilityService() {
             val label=n.labels().joinToString(" ")
             if(label.isBlank() && n.id().isBlank())null else n.box() to ("$label "+n.id())
         }
+        val metadata=Regex("""(?:\d+\s*(?:năm|tháng|tuần|ngày|giờ) trước|\d+\s*(?:years?|months?|weeks?|days?|hours?) ago)""")
         val candidates=visible.mapNotNull { button ->
-            if(!button.isClickable)return@mapNotNull null
+            if(!button.isClickable || button.id() in setOf("player_overlays","menu","overflow_button"))return@mapNotNull null
             val bounds=button.box()
             if(bounds.isEmpty || bounds.top<below || bounds.height()>screen.heightPixels*.78)return@mapNotNull null
             if(chat && (bounds.width()<screen.widthPixels*.5 || bounds.height()>screen.heightPixels*.2))return@mapNotNull null
-            val parts=labels.filter{!it.first.isEmpty && bounds.contains(it.first)}.map{it.second.trim()}
-            if(parts.any(blocked::containsMatchIn))return@mapNotNull null
+            val parts=labels.filter{!it.first.isEmpty && (bounds.contains(it.first) || (it.first.width()<=bounds.width() && bounds.contains(it.first.centerX(),it.first.centerY())))}.map{it.second.trim()}
+            if(parts.any(blocked::containsMatchIn) || (!chat && parts.any{it.contains("ad_slot") || it.contains("promoted_video")}))return@mapNotNull null
             val text=parts.joinToString(" ")
             if(chat){
                 if(!stamp.containsMatchIn(text) || text.none(Char::isLetter))return@mapNotNull null
             }else if(pkg=="com.android.chrome"){
                 if(!duration.containsMatchIn(text) || !Regex("youtube|video").containsMatchIn(text))return@mapNotNull null
-            }else if(bounds.width()<screen.widthPixels*.30 ||
-                (!duration.containsMatchIn(text) && !video.containsMatchIn(text)))return@mapNotNull null
-            button to bounds
-        }.sortedWith(compareBy({it.second.top},{it.second.left},{it.second.height()}))
-        val (node,bounds)=candidates.firstOrNull()?:return false
-        if(guard.isKeyguardLocked || guard.isDeviceLocked || foreground()?.windowId!=root.windowId)return false
-        return node.refresh() && node.box()==bounds && node.isVisibleToUser && node.isEnabled &&
-            node.packageName?.toString()==pkg && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }else{
+                if(bounds.width()<screen.widthPixels*.30)return@mapNotNull null
+                // Some localized YouTube cards expose the title and age, but no duration.
+                val card=bounds.width()>=screen.widthPixels*.72 && bounds.height()>=bounds.width()*.45 &&
+                    bounds.height()<=bounds.width()*1.3 && metadata.containsMatchIn(text) && text.length>=24
+                if(!card && !duration.containsMatchIn(text) && !video.containsMatchIn(text))return@mapNotNull null
+            }
+            val main=button.labels().firstOrNull() ?: visible.asSequence()
+                .filter{bounds.contains(it.box())}.sortedBy{it.box().top}
+                .flatMap{it.labels().asSequence()}.firstOrNull{it.any(Char::isLetter)}.orEmpty()
+            val title=main.substringBefore(',').substringBefore('•').substringBefore('\n').trim()
+                .removePrefix("cuộc trò chuyện với ").removePrefix("chat with ")
+            Row(button,bounds,button.labels(),title,text)
+        }.sortedWith(compareBy({it.bounds.top},{it.bounds.left},{it.bounds.height()}))
+        return candidates.distinctBy{it.bounds}
     }
 
     fun interact(call:Invoke,pkg:String,request:org.json.JSONObject,launch:()->Unit,back:()->Unit){

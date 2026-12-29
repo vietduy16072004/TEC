@@ -297,16 +297,19 @@ fn call(mut body: Value) -> Result<Screen, String> {
     serde_json::from_value(result).map_err(|_| "CHECK_TAB".into())
 }
 #[tauri::command]
-pub async fn first_visible_video(chat:Option<bool>)->Result<(),String>{
+pub async fn first_visible_video(chat:Option<bool>,position:Option<u8>,contact:Option<String>)->Result<(),String>{
     tauri::async_runtime::spawn_blocking(move || {
         let chat=chat.unwrap_or(false);
+        let position=position.unwrap_or(1);
+        let contact=contact.unwrap_or_default();
+        if position==0 || position>99 || contact.chars().count()>64 {return Err("CHECK_TAB".into())}
         let origin=if chat {"https://www.messenger.com"} else {"https://www.youtube.com"};
-        let screen=call(json!({"origin":origin,"firstVideo":!chat,"firstChat":chat}))?;
-        if !screen.scope.starts_with(if chat {"first-chat|"} else {"first-video|"}){return Err("CHECK_TAB".into())}
+        let screen=call(json!({"origin":origin,"firstVideo":!chat,"firstChat":chat,"position":position,"contact":contact}))?;
+        if !screen.scope.starts_with(if chat && (position>1 || !contact.is_empty()) {"selected-chat|"} else if chat {"first-chat|"} else {"first-video|"}){return Err("CHECK_TAB".into())}
         let mut links=screen.controls.iter().filter(|c|c.role=="link");
         let link=links.next().ok_or("VIDEO_MISSING")?;
         if links.next().is_some(){return Err("VIDEO_MISSING".to_owned())}
-        let next=call(json!({"origin":origin,"firstVideo":!chat,"firstChat":chat,"scope":screen.scope,"pick":link,"value":""}))?;
+        let next=call(json!({"origin":origin,"firstVideo":!chat,"firstChat":chat,"position":position,"contact":contact,"scope":screen.scope,"pick":link,"value":""}))?;
         if !next.verified{return Err("UNVERIFIED".to_owned())}
         Ok(())
     }).await.map_err(crate::error)?

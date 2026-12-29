@@ -1,5 +1,5 @@
 import { sendPath } from "./SendIcon";
-import { command, naturalLine, playerFor, destination, chatApp, firstChat, firstVideo, quickTarget, transport, website } from "./commands";
+import { command, naturalLine, playerFor, destination, chatApp, chatSelection, firstChat, firstVideo, quickTarget, transport, website } from "./commands";
 import { voiceCommand } from "./transcript";
 
 import { animateWave } from "./wave";
@@ -25,22 +25,12 @@ input::placeholder{color:#c8cce1}
 #info:empty{display:none}
 #players button{font-size:14px;color:#adcfff;border-radius:12px}#grant{font-size:15px;color:#b7caff}
 canvas{display:block;width:100%;height:54px}
-body.awake:before{content:"";position:fixed;inset:0;pointer-events:none;border-radius:24px;animation:wake 1.5s ease-out both}
-.awake main{animation:rise .24s ease-out}
-@keyframes wake{0%,100%{opacity:0}22%{opacity:1;box-shadow:inset 5px 0 20px #20cfff88,inset -5px 0 20px #aa56ff99}}
 @keyframes rise{from{transform:translateY(25px);opacity:.3}}
-@media(prefers-reduced-motion:reduce){.awake main,body.awake:before{animation:none}}
-main{padding:3px 12px 10px;background:linear-gradient(125deg,#163845ef,#201937ef);border-radius:24px 24px 0 0;box-shadow:0 -8px 44px #082a4338;max-height:95dvh;overflow:auto}
-header{margin:0}b{font-size:19px}canvas{height:20px;margin:-7px 0 -3px;pointer-events:none}form{padding:3px 5px;background:#eefbff18}
-#info{font-size:13px;margin:4px 6px;line-height:1.35}
-#ideas{position:fixed;left:12px;right:12px;bottom:calc(100% + 10px);display:flex;gap:6px;overflow:auto;scrollbar-width:none}
-#ideas button{flex:none;font-size:13px;height:38px;padding:0 14px;background:#101b2fe8;border:1px solid #ffffff44;border-radius:24px}
-.wrap{position:relative;width:100%}#ideas{position:absolute}
-body.awake:before{animation:halo 1.9s ease-out both}
+@media(prefers-reduced-motion:reduce){.awake main,.awake main{animation:rise .24s .12s backwards}
 body.awake:after{content:"";position:fixed;inset:0;pointer-events:none;border-radius:30px;animation:halo 1.5s .14s both}
 @keyframes halo{0%{opacity:0;transform:scale(.94)}30%{opacity:1;box-shadow:inset 9px 1px 22px #18e8ed,inset -9px -5px 25px #bc77ff,inset 0 -8px 28px #4399ff}100%{transform:scale(1.03);opacity:0}}
 .awake #ideas{animation:rise .35s .18s backwards}
-@media(prefers-reduced-motion:reduce){body.awake:before,body.awake:after,.awake #ideas{animation:none}}
+@media(prefers-reduced-motion:reduce){body.awake:after,.awake #ideas,.awake main{animation:none}}
 @media(max-height:300px){#ideas{display:none}}
 </style>
 <div class="wrap"><aside id="ideas"></aside>
@@ -58,14 +48,34 @@ const mic=get("mic"),info=get("info"),grant=get("grant");
 let id=0, names:string[]=[], vi=false, listening=false, sending=false, timer=0, pending="";
 const request=(op:string,arg:object={})=>TecSession.request(id,op,JSON.stringify(arg));
 const sync=()=>{send.disabled=sending||(!listening&&!input.value.trim());mic.classList.toggle("live",listening)};
-let countdown=0;
+let countdown=0,deadline=0,spoken="",skipAuto=false;
+const comparable=(s:string)=>s.trim().toLowerCase().replace(/[.!?…]+$/u,"");
+function countVoice(key:number,final:boolean){
+  const draft=input.value, line=naturalLine(draft);
+  if(skipAuto || sending || !draft.trim() || localStorage.quickVoice==="false" || destination(draft).remote ||
+    !(firstChat(line)||playerFor(draft)||firstVideo(line)||quickTarget(command(line).target))){
+    unqueue();spoken="";return;
+  }
+  if(comparable(draft)!==spoken){
+    spoken=comparable(draft);deadline=Date.now()+2000;
+  }else if(!final && countdown)return;
+  unqueue();
+  const tick=()=>{
+    if(id!==key||document.hidden||comparable(input.value)!==spoken){unqueue();return}
+    const seconds=Math.ceil((deadline-Date.now())/1000);
+    if(seconds<=0 && final){unqueue();run();return}
+    info.textContent=seconds<=0?(vi?"Đang xác nhận… · Chạm để hủy":"Finalizing… · Tap to cancel"):
+      vi?"Gửi sau "+seconds+" giây · Chạm để hủy":"Sending in "+seconds+"s · Tap to cancel";
+  };
+  countdown=window.setInterval(tick,80);tick();
+}
 function unqueue(){
   if(countdown){clearInterval(countdown);countdown=0;info.textContent=""}
 }
 const stop=()=>{unqueue();clearTimeout(timer);listening=false;sending=false;sync()};
 const cancel=()=>{if(listening)request("cancel");stop()};
 function start(){
-  unqueue();
+  unqueue();spoken="";skipAuto=false;
   sequence++;get("review").hidden=true;get("players").hidden=true;
   queued="";clearTimeout(timer);sending=false;input.blur();input.value="";info.textContent="";grant.hidden=true;
   listening=true;sync();
@@ -82,7 +92,7 @@ function appsReady(key:number,apps:string[]){
 }
 let level=0,dispose:(()=>void)|undefined;
 function beginPanel(key:number,listen=true){
-  dispose?.();level=0;root.classList.add("awake");
+  dispose?.();level=0;root.classList.remove("awake");void root.offsetWidth;root.classList.add("awake");
   dispose=animateWave(root.querySelector("canvas")!,()=>listening?level:0);
   id=key;names=[];ready=false;queued="";vi=(localStorage.lang||navigator.language).startsWith("vi");
   get("close").ariaLabel=vi?"Đóng":"Close";
@@ -143,7 +153,7 @@ function run(){
     get("review").hidden=false;return;
   }
   if(firstChat(naturalLine(input.value))){
-    pending=input.value;sending=true;sync();request("run",{target:"firstChat",query:chatApp(input.value)});return;
+    pending=input.value;sending=true;sync();request("run",{target:"firstChat",query:chatApp(input.value),...chatSelection(input.value)});return;
   }
   if(firstVideo(naturalLine(input.value))){
     pending=input.value;sending=true;sync();request("run",{target:"firstVideo"});return;
@@ -184,7 +194,7 @@ function voiceFrame(key:number,frame:{phase:string,level?:number,text?:string,er
   if(id!==key||!listening)return;
   clearTimeout(timer);
   level=frame.level??0;
-  if(frame.text){input.value=frame.text;sync()}
+  if(frame.text){input.value=frame.text;sync();if(frame.phase!=="done" && !frame.error)countVoice(key,false)}
   if(frame.phase==="done"||frame.error){
     const submit=sending;stop();input.placeholder=vi?"Nhập lệnh…":"Type a command…";
     if(frame.error){
@@ -194,20 +204,10 @@ function voiceFrame(key:number,frame:{phase:string,level?:number,text?:string,er
         frame.error==="MIC_NETWORK"?(vi?"Kiểm tra kết nối mạng hoặc nhập lệnh.":"Check your connection or type a command."):
         (vi?"Chưa nghe rõ. Thử lại hoặc nhập lệnh.":"Try speaking again or type a command.");
     }else if(submit)run();
-    else if(localStorage.quickVoice!=="false" && !destination(input.value).remote &&
-      (firstChat(naturalLine(input.value))||!!playerFor(input.value)||firstVideo(naturalLine(input.value))||quickTarget(command(naturalLine(input.value)).target))){
-      const draft=input.value, deadline=Date.now()+2000;
-      const tick=()=>{
-        if(id!==key||document.hidden||input.value!==draft){unqueue();return}
-        const seconds=Math.ceil((deadline-Date.now())/1000);
-        if(seconds<=0){run();return}
-        info.textContent=vi?"Gửi sau "+seconds+" giây · Chạm để hủy":"Sending in "+seconds+"s · Tap to cancel";
-      };
-      countdown=window.setInterval(tick,100);tick();
-    }
+    else countVoice(key,true);
     return;
   }
-  timer=window.setTimeout(()=>request("poll"),100);
+  timer=window.setTimeout(()=>request("poll"),60);
 }
 function dismiss(){cancel();request("dismiss")}
 root.onclick=e=>{if(e.target===root)dismiss()};
@@ -216,8 +216,8 @@ get("expand").onclick=()=>{cancel();pending="";request("run",{target:"expand"})}
 grant.onclick=()=>request("run",{target:"permissions"});
 mic.onclick=()=>{if(listening){cancel();input.focus()}else start()};
 input.onfocus=()=>{cancel();input.placeholder=vi?"Nhập lệnh…":"Type a command…"};
-info.onclick=unqueue;
-document.addEventListener("visibilitychange",()=>{if(document.hidden)unqueue()});
+info.onclick=()=>{if(countdown){skipAuto=true;unqueue()}};
+document.addEventListener("visibilitychange",()=>{if(document.hidden){skipAuto=true;unqueue()}});
 input.oninput=()=>{unqueue();sequence++;get("review").hidden=true;get("players").hidden=true;queued="";info.textContent="";sync()};
 root.querySelector("form")!.onsubmit=e=>{
   e.preventDefault();
@@ -244,7 +244,7 @@ get("players").onclick=e=>{
 };
 function selectionFailed(target:string){
   info.textContent=target==="firstChat"?
-    (vi?"Không thấy dòng chat. Mở hộp thư Messenger hoặc Apexbolt.":"No chat row found. Open Messenger or Apexbolt inbox."):
+    (vi?"Không xác định được cuộc trò chuyện. Thử tên đầy đủ hoặc cuộn đến gần mục cần mở.":"No chat row found. Open Messenger or Apexbolt inbox."):
     (vi?"Không thấy video có thể chọn.":"No selectable video found.");
 }
 Object.assign(window,{selectionFailed,mediaState,beginPanel,appsReady,endPanel,completed,voiceFrame});

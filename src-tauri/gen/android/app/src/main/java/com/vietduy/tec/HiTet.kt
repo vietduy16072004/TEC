@@ -53,11 +53,35 @@ internal object HiTet {
                         AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
                             maxOf(8192,AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT))).also{audio=it;it.startRecording()}
                     }
+                    // 50 ms frames. Preserve the start of "Hi" while skipping recognition in silence.
                     val data=ShortArray(800)
+                    val recent=java.util.ArrayDeque<ShortArray>()
+                    var noise=45.0
+                    var tail=0
                     while(owner===token){
                         val count=mic.read(data,0,data.size)
                         check(count>0)
-                        if(!recognizer.acceptWaveForm(data,count))continue
+                        var power=0.0
+                        for(i in 0 until count)power+=data[i].toDouble()*data[i]
+                        val rms=kotlin.math.sqrt(power/count)
+                        val audible=rms>maxOf(60.0,noise*2.3)
+                        if(!audible)noise=noise*.95+rms*.05
+                        else noise=minOf(650.0,noise*.996+rms*.004)
+                        if(audible)tail=26
+                        if(tail==0){
+                            if(recent.size==5)recent.removeFirst()
+                            recent.addLast(data.copyOf(count))
+                            continue
+                        }
+                        while(recent.isNotEmpty()){
+                            val frame=recent.removeFirst()
+                            recognizer.acceptWaveForm(frame,frame.size)
+                        }
+                        tail--
+                        if(!recognizer.acceptWaveForm(data,count)){
+                            if(tail==0)recognizer.reset()
+                            continue
+                        }
                         val frame=JSONObject(recognizer.result)
                         if(frame.optString("text") !in listOf("hai tét","hi tét"))continue
                         val words=frame.optJSONArray("result")?:continue
