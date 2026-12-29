@@ -2,7 +2,7 @@
     android:description="@string/spotify_description"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows"
     android:packageNames="com.spotify.music,com.facebook.orca,com.android.chrome,com.google.android.youtube"
     android:canTakeScreenshot="true"
     android:canRetrieveWindowContent="true" />

@@ -1,5 +1,5 @@
 import { sendPath } from "./SendIcon";
-import { command, naturalLine, playerFor, destination, firstChat, firstVideo, quickTarget, transport, website } from "./commands";
+import { command, naturalLine, playerFor, destination, chatApp, firstChat, firstVideo, quickTarget, transport, website } from "./commands";
 import { voiceCommand } from "./transcript";
 
 import { animateWave } from "./wave";
@@ -11,7 +11,7 @@ root.innerHTML=`
 body{margin:0;display:flex;height:100vh;height:100dvh;align-items:end;background:#0003;color:white;font:16px system-ui}
 main{width:100%;padding:10px 16px 18px;background:linear-gradient(145deg,#16213cee,#111323f7);border:1px solid #ffffff30;border-radius:26px 26px 0 0}
 header,form{display:flex;align-items:center;gap:8px}
-header{justify-content:space-between;margin-bottom:8px}
+header{justify-content:flex-end;margin-bottom:8px}
 b{font:bold italic 24px system-ui;background:linear-gradient(105deg,#10e2ff,#a26bff);color:transparent;background-clip:text}
 button{border:0;color:inherit;background:transparent;min-width:44px;height:44px;border-radius:50%;font-size:22px}
 button:active{background:#ffffff24}
@@ -44,7 +44,7 @@ body.awake:after{content:"";position:fixed;inset:0;pointer-events:none;border-ra
 @media(max-height:300px){#ideas{display:none}}
 </style>
 <div class="wrap"><aside id="ideas"></aside>
-<main><header><button id="expand"><b>TEC</b> ↗</button><button id="close">×</button></header><canvas aria-hidden="true"></canvas>
+<main><header><button hidden style="display:none" id="expand"></button><button id="close">×</button></header><canvas aria-hidden="true"></canvas>
 <div id="info" role="status"></div><button hidden id="grant"></button>
 <button hidden id="review" style="font-size:15px;border-radius:12px"></button><div hidden id="players"><button>Spotify</button><button>YouTube Music</button><button>Zing MP3</button></div>
 <form><button type="button" id="mic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v5"/></svg></button>
@@ -81,7 +81,7 @@ function appsReady(key:number,apps:string[]){
   }
 }
 let level=0,dispose:(()=>void)|undefined;
-function beginPanel(key:number){
+function beginPanel(key:number,listen=true){
   dispose?.();level=0;root.classList.add("awake");
   dispose=animateWave(root.querySelector("canvas")!,()=>listening?level:0);
   id=key;names=[];ready=false;queued="";vi=(localStorage.lang||navigator.language).startsWith("vi");
@@ -96,7 +96,11 @@ function beginPanel(key:number){
     button.onclick=()=>{if(!sending){cancel();input.value=label;sync();run()}};
     ideas.append(button);
   }
-  start();
+  if(listen)start();
+  else {
+    stop();info.textContent="";grant.hidden=true;get("review").hidden=true;get("players").hidden=true;
+    input.placeholder=vi?"Nhập lệnh…":"Type a command…";
+  }
 }
 function endPanel(){dispose?.();root.classList.remove("awake");queued="";stop();input.blur();input.value="";pending="";id=0}
 function remember(){
@@ -107,7 +111,7 @@ function completed(key:number,ok:boolean,reason=""){
   if(id!==key)return;
   if(reason){
     sending=false;sync();
-    info.textContent=reason==="access"?(vi?"Bật Trợ năng cho TEC để chọn mục.":"Enable TEC Accessibility to select items."):firstChat(naturalLine(pending))?(vi?"Mở danh sách chat Messenger rồi thử lại.":"Open the Messenger chat list and retry."):(vi?"Chưa thấy video có thể chọn trong Chrome hoặc YouTube.":"No selectable video in Chrome or YouTube.");
+    info.textContent=reason==="access"?(vi?"Bật Trợ năng cho TEC để chọn mục.":"Enable TEC Accessibility to select items."):firstChat(naturalLine(pending))?(vi?"Mở danh sách chat Messenger hoặc Apexbolt rồi thử lại.":"Open the Messenger or Apexbolt chat list and retry."):(vi?"Chưa thấy video có thể chọn trong Chrome hoặc YouTube.":"No selectable video in Chrome or YouTube.");
     return;
   }
   if(id!==key)return;
@@ -139,7 +143,7 @@ function run(){
     get("review").hidden=false;return;
   }
   if(firstChat(naturalLine(input.value))){
-    pending=input.value;sending=true;sync();request("run",{target:"firstChat"});return;
+    pending=input.value;sending=true;sync();request("run",{target:"firstChat",query:chatApp(input.value)});return;
   }
   if(firstVideo(naturalLine(input.value))){
     pending=input.value;sending=true;sync();request("run",{target:"firstVideo"});return;
@@ -192,7 +196,7 @@ function voiceFrame(key:number,frame:{phase:string,level?:number,text?:string,er
     }else if(submit)run();
     else if(localStorage.quickVoice!=="false" && !destination(input.value).remote &&
       (firstChat(naturalLine(input.value))||!!playerFor(input.value)||firstVideo(naturalLine(input.value))||quickTarget(command(naturalLine(input.value)).target))){
-      const draft=input.value, deadline=Date.now()+3000;
+      const draft=input.value, deadline=Date.now()+2000;
       const tick=()=>{
         if(id!==key||document.hidden||input.value!==draft){unqueue();return}
         const seconds=Math.ceil((deadline-Date.now())/1000);
@@ -238,4 +242,9 @@ get("players").onclick=e=>{
     run();
   }
 };
-Object.assign(window,{mediaState,beginPanel,appsReady,endPanel,completed,voiceFrame});
+function selectionFailed(target:string){
+  info.textContent=target==="firstChat"?
+    (vi?"Không thấy dòng chat. Mở hộp thư Messenger hoặc Apexbolt.":"No chat row found. Open Messenger or Apexbolt inbox."):
+    (vi?"Không thấy video có thể chọn.":"No selectable video found.");
+}
+Object.assign(window,{selectionFailed,mediaState,beginPanel,appsReady,endPanel,completed,voiceFrame});

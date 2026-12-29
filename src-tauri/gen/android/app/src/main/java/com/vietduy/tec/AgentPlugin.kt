@@ -43,7 +43,9 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                     call.resolve(JSObject())
                     return@runOnUiThread
                 }
-                if(op=="start" || op=="wake"){tts?.stop();WakeListener.inApp=true;WakeListener.current?.pauseMic()}
+                if(op=="start" || op=="wake"){
+                    if(WakeListener.panel){call.reject("MIC_PAUSED");return@runOnUiThread}
+                    tts?.stop();WakeListener.inApp=true;WakeListener.current?.pauseMic()}
                 call.resolve((host as MainActivity).speech.command(op,language(call),call.getArgs().optBoolean("appHints")))
             } catch(e:Exception){ call.reject("MIC_SERVICE") }
         }
@@ -73,7 +75,6 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                     call.resolve(JSObject());return@runOnUiThread
                 }
                 if(android.os.Build.VERSION.SDK_INT<31 || TecVoiceService.current==null ||
-                    !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host) ||
                     host.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                     call.reject("WAKE_REQUIREMENTS");return@runOnUiThread
                 }
@@ -84,15 +85,24 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                 } catch(_:Exception){call.reject("WAKE_REQUIREMENTS")}
                 return@runOnUiThread
             }
+            if(call.getArgs().optBoolean("show")){
+                val svc=TecVoiceService.current
+                if(svc==null){call.reject("WAKE_REQUIREMENTS");return@runOnUiThread}
+                try{svc.showSession(android.os.Bundle(),0)}
+                catch(_:Exception){call.reject("WAKE_REQUIREMENTS");return@runOnUiThread}
+            }
             if(call.getArgs().optBoolean("settings")){
-                val roles=if(android.os.Build.VERSION.SDK_INT>=29)host.getSystemService(android.app.role.RoleManager::class.java) else null
-                val intent=if(android.os.Build.VERSION.SDK_INT>=29 && roles!=null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) && !roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT))
-                    roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT)
-                else Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
-                try{host.startActivity(intent)}
-                catch(e:Exception){
-                    try{host.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))}
-                    catch(e:Exception){call.reject("Open Android settings → Default apps");return@runOnUiThread}
+                val role="android.app.role.ASSISTANT"
+                // MANAGE_DEFAULT_APP requires a system-only permission.
+                val options=mutableListOf(Intent("android.settings.VOICE_INPUT_SETTINGS"))
+                if(android.os.Build.VERSION.SDK_INT>=29){
+                    val roles=host.getSystemService(android.app.role.RoleManager::class.java)
+                    if(roles!=null && roles.isRoleAvailable(role) && !roles.isRoleHeld(role))
+                        options.add(roles.createRequestRoleIntent(role))
+                }
+                options.add(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                if(options.none{runCatching{host.startActivity(it)}.isSuccess}){
+                    call.reject("Open Android settings → Default apps");return@runOnUiThread
                 }
             }
             if(call.getArgs().optBoolean("expand"))main.mode(false)

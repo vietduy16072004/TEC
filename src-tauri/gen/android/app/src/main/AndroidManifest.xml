@@ -49,6 +49,8 @@
         </service>
         <service android:name=".TecSessionService" android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <activity android:name=".UnlockCommand" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="" android:showWhenLocked="true" android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name=".PairScanner" android:exported="false" android:screenOrientation="portrait" />
 
         <activity

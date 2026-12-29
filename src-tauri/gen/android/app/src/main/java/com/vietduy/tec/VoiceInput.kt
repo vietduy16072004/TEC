@@ -28,6 +28,7 @@ internal fun ComponentActivity.appPermissions() {
 }
 
 class InlineSpeech(private val host:android.content.Context) {
+    companion object { var foreground:InlineSpeech?=null;private set }
     private var engine:SpeechRecognizer?=null
     private var phase="idle"
     private var transcript=""
@@ -44,8 +45,11 @@ class InlineSpeech(private val host:android.content.Context) {
         handler.removeCallbacks(deadline)
         handler.postDelayed(deadline,if(host is MainActivity) 8000L else 3000L)
     }
+    private var test:Any?=null
     private fun release(){
-        if(host is MainActivity) WakeListener.inApp=false
+        test?.let{HiTet.stop(it)}
+        test=null
+        if(foreground===this){foreground=null;WakeListener.inApp=false}
         handler.removeCallbacks(noSpeechTimeout)
         handler.removeCallbacks(deadline)
         handler.removeCallbacks(startupTimeout)
@@ -65,7 +69,7 @@ class InlineSpeech(private val host:android.content.Context) {
         }
     }
     fun background(){
-        if(engine!=null || phase=="permission") fail("MIC_PAUSED")
+        if(test!=null || engine!=null || phase=="permission") fail("MIC_PAUSED")
     }
     private var localOnly=false
     private var appHints=false
@@ -75,7 +79,7 @@ class InlineSpeech(private val host:android.content.Context) {
             "start","wake" -> {
                 localOnly=op=="wake"
                 release()
-                if(host is MainActivity) WakeListener.inApp=true
+                if(host is MainActivity){foreground=this;WakeListener.inApp=true}
                 transcript=""
                 error=""
                 alternatives=org.json.JSONArray()
@@ -89,7 +93,7 @@ class InlineSpeech(private val host:android.content.Context) {
                     host.microphonePermission.launch(RECORD_AUDIO)
                 } else fail("MIC_DENIED")
             }
-            "stop" -> if(phase=="listening" || phase=="starting"){
+            "stop" -> if(test!=null)fail("MIC_TIMEOUT") else if(phase=="listening" || phase=="starting"){
                 processing()
                 try { engine?.stopListening() } catch (_:RuntimeException) { fail("MIC_SERVICE") }
             }
@@ -109,11 +113,21 @@ class InlineSpeech(private val host:android.content.Context) {
         }
     }
     private fun listen(){
+        if(localOnly){
+            val key=Any()
+            test=key
+            phase="listening"
+            HiTet.start(key,host.applicationContext){ok->
+                if(test===key){
+                    if(ok){release();transcript="Hi Tét";phase="done"}
+                    else fail("MIC_SERVICE")
+                }
+            }
+            return
+        }
         phase="starting"
         try {
             val recognizer=when{
-                localOnly && Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(host) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(host)
-                localOnly -> return fail("MIC_LOCAL")
                 SpeechRecognizer.isRecognitionAvailable(host) -> SpeechRecognizer.createSpeechRecognizer(host)
                 Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(host) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(host)
                 else -> return fail("MIC_SERVICE")
@@ -165,11 +179,10 @@ class InlineSpeech(private val host:android.content.Context) {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,750L)
-            if(localOnly)speechIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
             if(lang.startsWith("en")) speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
             if(Build.VERSION.SDK_INT>=33) {
                 val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt")
-                val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common + listOf("Tét ơi","Hi Tét","Này Tét","mở phiên chat đầu tiên","dừng nhạc","tắt nhạc","mở video đầu tiên")
+                val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common + listOf("mở phiên chat đầu tiên","dừng nhạc","tắt nhạc","mở video đầu tiên")
                 val apps=if(!appHints) hints else hints + (knownApps?.take(150)?.map { it.take(50) } ?: host.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
                     .map { it.loadLabel(host.packageManager).toString().take(50) }.distinct().take(150))
                 speechIntent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,ArrayList(apps))

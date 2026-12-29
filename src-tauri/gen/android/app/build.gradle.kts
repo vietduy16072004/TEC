@@ -1,3 +1,5 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -82,7 +84,39 @@ rust {
     rootDirRel = "../../../"
 }
 
+// Pin the offline Vietnamese detector and package its license alongside the model.
+val wakeAssets = layout.buildDirectory.dir("generated/wake")
+val archive = layout.buildDirectory.file("vn-0.4.zip")
+val downloadWake by tasks.registering {
+    val checksum = "efe5c8494212110471a79befc48c79da679e5b1fc52a4ffb500222ff86d622e5"
+    inputs.property("sha256", checksum)
+    val outputFile=archive.get().asFile
+    outputs.file(outputFile)
+    outputs.upToDateWhen { false }
+    doLast {
+        val file = outputFile
+        fun verified() = file.isFile && MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+            .joinToString("") { "%02x".format(it) } == checksum
+        if (!verified()) {
+            URI("https://alphacephei.com/vosk/models/vosk-model-small-vn-0.4.zip").toURL().openStream().use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+        }
+        check(verified())
+
+    }
+}
+val prepareWake by tasks.registering(Sync::class) {
+    dependsOn(downloadWake)
+    from(zipTree(archive))
+    into(wakeAssets)
+}
+android.sourceSets.getByName("main").assets.srcDir(wakeAssets.get().asFile)
+tasks.named("preBuild").configure { dependsOn(prepareWake) }
+
 dependencies {
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.webkit:webkit:1.14.0")

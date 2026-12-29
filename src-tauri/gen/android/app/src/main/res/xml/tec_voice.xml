@@ -2,5 +2,5 @@
     android:sessionService="com.vietduy.tec.TecSessionService"
     android:recognitionService=""
     android:supportsAssist="true"
-    android:supportsLaunchVoiceAssistFromKeyguard="false"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"
     android:supportsLocalInteraction="false" />

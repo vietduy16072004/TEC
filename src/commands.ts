@@ -141,11 +141,14 @@ export function destination(text:string) {
   return {remote:!!match,line:match?.[1]??text};
 }
 export function wakePhrase(text:string) {
-  return text.normalize("NFC").trim().match(/^(?:(?:tec|tét|tết|tet) ơi|(?:hi|hey|hai|này) (?:tec|tét|tết|tet))(?:[\s,.!:?…]+(.*)|$)/iu)?.[1]?.trim() ??
-    (/^(?:(?:tec|tét|tết|tet) ơi|(?:hi|hey|hai|này) (?:tec|tét|tết|tet))$/iu.test(text.trim())?"":undefined);
+  return /^hi\s+tét[.!?…]*$/iu.test(text.normalize("NFC").trim())?"":undefined;
+}
+export function chatApp(text:string){
+  const app=text.trim().match(/\s+(?:trên |của |trong |on |in )?(ab|apexbolt|messenger)[.!?…]*$/iu)?.[1];
+  return !app?"":app.toLowerCase()==="messenger"?"messenger":"ab";
 }
 export function firstChat(text:string) {
-  return /^(?:(?:mở|vào|nhấn|bấm|chọn)(?: vào)? (?:tin nhắn|(?:phiên|phin|phiêu|phim|phiến|phien|đoạn) (?:chat|chát|chắt)|cuộc (?:trò chuyện|hội thoại)|chat)(?: (?:đầu(?: tiên)?|thứ (?:nhất|1)))?|(?:open|select) (?:the )?first (?:chat|message|conversation))[.!?…]*$/iu.test(text.trim());
+  return /^(?:(?:mở|vào|nhấn|bấm|chọn)(?: vào)? (?:tin nhắn|(?:phiên|phin|phiêu|phim|phiến|phien|đoạn) (?:chat|chát|chắt)|cuộc (?:trò chuyện|hội thoại)|chat)(?: (?:đầu(?: tiên)?|thứ (?:nhất|1)))?|(?:open|select) (?:the )?first (?:chat|message|conversation))(?:(?: trên| của| trong| on| in)? (?:ab|apexbolt|messenger))?[.!?…]*$/iu.test(text.trim());
 }
 export function firstVideo(text:string){
   return /^(?:(?:nhấn|bấm|chọn|mở)(?: vào)? video đầu(?: tiên)?|(?:click|open|select|play) (?:the )?first video)[.!?]*$/iu.test(text.trim());
