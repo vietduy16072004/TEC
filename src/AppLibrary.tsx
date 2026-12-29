@@ -23,7 +23,7 @@ function Controls({row,vi,connected,run,installed,changed}:{installed:string[];c
     const label=profile.names.find(n=>n.toLowerCase()===row.name.toLowerCase())??name;
     actions.push([t("Mở","Open"),t("Mở ","Open ")+label]);
     if(!mobile)actions.push([t("Đóng","Close"),t("Đóng ","Close ")+label]);
-    if(name==="Apexbolt Communications")actions[0]=[t("Mở AB","Open AB"),t("Mở AB","Open AB")];
+    if(name==="Apexbolt")actions[0]=[t("Mở AB","Open AB"),t("Mở AB","Open AB")];
     if(name==="Spotify")actions.push(
       [t("Mở playlist…","Open playlist…"),t("Mở playlist ","Open playlist "),true],
       [t("Phát playlist","Play playlist"),t("Phát playlist","Play playlist")],
@@ -46,11 +46,11 @@ function Controls({row,vi,connected,run,installed,changed}:{installed:string[];c
   function add(){
     try{
       const reason=saveAlias(row.name,phrase,installed);
-      if(reason)return report(reason==="invalid"?t("Nhập tên gọi ngắn, không kèm lệnh mở.","Enter a short name without the launch command."):t("Tên này đã được dùng.","This name is already in use."));
+      if(reason)return report(reason==="invalid"?t("Nhập 1–64 ký tự, không kèm lệnh mở.","Enter 1–64 characters without the launch command."):t("Tên này đã được dùng.","This name is already in use."));
       type("");report("");changed();
     }catch{report(t("Không thể lưu tên gọi.","Could not save this name."))}
   }
-  const shortcut=profile?.names[0]==="Apexbolt Communications";
+  const shortcut=profile?.names[0]==="Apexbolt";
   const enabled=aliases.filter(aliasEnabled).length;
   const stats=[shortcut?"AB":"",actions.length?t(actions.length+" lệnh có sẵn",actions.length+" built-in commands"):"",
     learned.length?t(learned.length+" đã học",learned.length+" learned"):"",
@@ -70,7 +70,7 @@ function Controls({row,vi,connected,run,installed,changed}:{installed:string[];c
     </>}
     <form className="alias-editor" onSubmit={e=>{e.preventDefault();add()}}>
       <label>{t("Cách gọi riêng","Custom voice alias")}
-        <input maxLength={64} value={phrase} placeholder={t("Ví dụ: tin nhắn","e.g. my messages")} onChange={e=>{type(e.target.value);report("")}}/>
+        <input minLength={1} maxLength={64} value={phrase} placeholder={t("Ví dụ: tin nhắn","e.g. my messages")} onChange={e=>{type(e.target.value);report("")}}/>
       </label>
       <button type="submit" disabled={!phrase.trim()}>{t("Thêm","Add")}</button>
     </form>
@@ -179,7 +179,7 @@ export function AppLibrary({
         const group = all.filter(
           (row) =>
             row.name.startsWith("https://") === site &&
-            [row.name,...customAliases(row.name),...(profileFor(row.name)?.aliases??[]),...(profileFor(row.name)?.names[0]==="Apexbolt Communications"?["AB"]:[])].some(s=>s.toLowerCase().includes(filter.trim().toLowerCase())),
+            [row.name,...customAliases(row.name),...(profileFor(row.name)?.aliases??[]),...(profileFor(row.name)?.names[0]==="Apexbolt"?["AB"]:[])].some(s=>s.toLowerCase().includes(filter.trim().toLowerCase())),
         );
         return (
           <section key={String(site)}>

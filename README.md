@@ -25,7 +25,7 @@ Choose **EN** or **VI**. Tap the microphone and tap the **paper plane** once to 
 | Command | Result |
 | --- | --- |
 | `Open Spotify` | Find an installed app by its display name. |
-| `Open AB` or `Mở AB` | Launch Apexbolt Communications when installed. |
+| `Open AB` or `Mở AB` | Launch Apexbolt when installed. You can also add a single letter such as `A` as a personal voice alias in the library. |
 | `Open Word` or `Mở Zalo` | Resolve the app using the enabled voice aliases. |
 | `Open Chrome extensions` | Open the extension manager on Windows. |
 | `Close Chrome` | Ask Windows to close the matching window. Select a window if needed. |

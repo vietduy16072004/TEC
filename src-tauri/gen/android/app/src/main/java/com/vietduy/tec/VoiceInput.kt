@@ -145,7 +145,7 @@ class InlineSpeech(private val host:android.content.Context) {
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,750L)
             if(lang.startsWith("en")) speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
             if(Build.VERSION.SDK_INT>=33) {
-                val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt Communications")
+                val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt")
                 val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common
                 val apps=if(!appHints) hints else hints + host.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
                     .map { it.loadLabel(host.packageManager).toString().take(50) }.distinct().take(150)

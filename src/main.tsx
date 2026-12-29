@@ -51,7 +51,7 @@ type Entry = {
 };
 type Startup = { enabled: boolean; managed: boolean; packaged: boolean };
 
-import { cleanSpeech, voiceCommand, launchCandidate } from "./transcript";
+import { cleanSpeech, hasCustomAlias, voiceCommand, launchCandidate } from "./transcript";
 import { greet, mediaPlan } from "./dialog";
 import { website, commandLine } from "./commands";
 import { BrowserSettings } from "./BrowserSettings";
@@ -506,7 +506,11 @@ function App() {
       return;
     }
     const plan = pc ? undefined : mediaPlan(raw, mediaApp.current || (/^(?:pause|stop|tạm dừng|dừng nhạc)[.!?]*$/iu.test(raw)?"Spotify":""));
-    const action = command(raw);
+    let action = command(raw);
+    if (!pc && !voiceText && action.target === "app" && action.query && hasCustomAlias(action.query)) {
+      const names = await invoke<string[]>("installed").catch(() => []);
+      action = command(voiceCommand(raw, names, false, website));
+    }
     if (!plan && action.target === "invalid") {
       say(
         vi
