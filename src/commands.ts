@@ -147,9 +147,23 @@ export function chatApp(text:string){
   const app=text.trim().match(/\s+(?:trên |của |trong |on |in )?(ab|apexbolt|messenger)[.!?…]*$/iu)?.[1];
   return !app?"":app.toLowerCase()==="messenger"?"messenger":"ab";
 }
-export function firstChat(text:string) {
-  return /^(?:(?:mở|vào|nhấn|bấm|chọn)(?: vào)? (?:tin nhắn|(?:phiên|phin|phiêu|phim|phiến|phien|đoạn) (?:chat|chát|chắt)|cuộc (?:trò chuyện|hội thoại)|chat)(?: (?:đầu(?: tiên)?|thứ (?:nhất|1)))?|(?:open|select) (?:the )?first (?:chat|message|conversation))(?:(?: trên| của| trong| on| in)? (?:ab|apexbolt|messenger))?[.!?…]*$/iu.test(text.trim());
+export function chatSelection(text:string){
+  const clean=naturalLine(text).replace(/[.!?…]+$/u,"").trim();
+  const body=clean.replace(/\s+(?:trên |của |trong |on |in )?(?:ab|apexbolt|messenger)$/iu,"");
+  const match=body.match(/^(?:(?:cuộn|kéo|cuộc) xuống (?:rồi |để )?)?(?:mở|vào|nhấn|bấm|chọn)(?: vào)? (?:tin nhắn|(?:phiên|phin|phiêu|phim|phiến|phien|đoạn) (?:chat|chát|chắt)|cuộc (?:trò chuyện|hội thoại)|chat)(?: (.+))?$/iu);
+  const english=body.match(/^(?:open|select) (?:the )?(first|second|third|fourth|fifth|\d+)(?:st|nd|rd|th)? (?:chat|message|conversation)$/iu);
+  if(!match && !english)return;
+  const tail=match?.[1]??english?.[1]??"";
+  const name=tail.match(/^(?:của|với|tên|theo tên) ([\p{L}\p{M}\d .'-]{1,64})$/iu)?.[1]?.trim();
+  if(name && !/\b(?:rồi|và|gửi|sau đó) /iu.test(name))return {position:1,contact:name};
+  const word=tail.toLowerCase().replace(/^(?:thứ|số) /u,"");
+  const vi=["","một","hai","ba","bốn","năm","sáu","bảy","tám","chín","mười"];
+  const en=["","first","second","third","fourth","fifth"];
+  const position=["","đầu","đầu tiên","nhất"].includes(word)?1:
+    /^[1-9]\d?$/.test(word)?Number(word):word==="tư"?4:Math.max(vi.indexOf(word),en.indexOf(word));
+  if(position>0)return {position,contact:""};
 }
+export function firstChat(text:string){return !!chatSelection(text)}
 export function firstVideo(text:string){
   return /^(?:(?:nhấn|bấm|chọn|mở)(?: vào)? video đầu(?: tiên)?|(?:click|open|select|play) (?:the )?first video)[.!?]*$/iu.test(text.trim());
 }
