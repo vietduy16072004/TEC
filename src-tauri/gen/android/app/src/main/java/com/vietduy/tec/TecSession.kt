@@ -34,6 +34,8 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
     private var loaded = false
     private var visible = false
     private var generation = 0
+    private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var scan: java.util.concurrent.Future<*>? = null
     private var apps = emptyMap<String, String>()
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
@@ -92,16 +94,29 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
     }
 
     private fun begin() {
-        generation++
+        val key = ++generation
+        panel.evaluateJavascript("beginPanel($key)", null)
+        scan?.cancel(true)
+        scan = loader.submit {
+            val fresh = runCatching { readApps() }.getOrDefault(emptyMap())
+            if (!Thread.currentThread().isInterrupted) panel.post {
+                if (visible && key == generation) {
+                    apps = fresh
+                    panel.evaluateJavascript("appsReady($key,${JSONArray(apps.keys)})", null)
+                }
+            }
+        }
+    }
+
+    private fun readApps(): Map<String, String> {
         val rows = launcherApps(host).distinctBy { launcherComponent(it) }
-        apps = rows.groupBy { it.loadLabel(host.packageManager).toString().trim() }
+        return rows.groupBy { it.loadLabel(host.packageManager).toString().trim() }
             .mapNotNull { (name, matches) ->
                 val app = matches.singleOrNull() ?: matches.singleOrNull {
                     name.equals("Messenger", true) && it.activityInfo.packageName == "com.facebook.orca"
                 } ?: return@mapNotNull null
                 name to launcherComponent(app).flattenToString()
             }.toMap()
-        panel.evaluateJavascript("beginPanel($generation,${JSONArray(apps.keys)})", null)
     }
 
     private fun handle(op: String, arg: String) {
@@ -109,14 +124,44 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
             "dismiss" -> hide()
             "start", "poll", "stop", "cancel" -> {
                 val prefs = JSONObject(arg)
-                val frame = speech.command(op, if (prefs.optBoolean("vi")) "vi-VN" else "en-US", prefs.optBoolean("hints"))
+                val frame = speech.command(op, if (prefs.optBoolean("vi")) "vi-VN" else "en-US", prefs.optBoolean("hints"), apps.keys)
                 panel.evaluateJavascript("voiceFrame($generation,$frame)", null)
             }
             "run" -> {
                 val cmd = JSONObject(arg)
                 val target = cmd.optString("target")
                 val query = cmd.optString("query")
+                if(target=="firstVideo"){
+                    val service=SpotifyControls.connected
+                    val sent=runCatching{service?.firstVideo()==true}.getOrDefault(false)
+                    val reason=if(sent) "" else if(service==null) "access" else "missing"
+                    panel.evaluateJavascript("completed($generation,$sent,'$reason')",null)
+                    if(sent)hide()
+                    return
+                }
+                if(target=="transport"){
+                    val audio=host.getSystemService(android.media.AudioManager::class.java)
+                    val before=audio?.isMusicActive
+                    val sent=sendMediaKey(host,query)
+                    val key=generation
+                    panel.evaluateJavascript("completed($key,$sent)",null)
+                    if(sent && query in listOf("resume","pause")){
+                        panel.postDelayed({
+                            if(visible && key==generation){
+                                val state=audio?.isMusicActive
+                                val result=when{
+                                    query=="resume" && state==true -> "playing"
+                                    query=="pause" && before==true && state==false -> "paused"
+                                    else -> "unknown"
+                                }
+                                panel.evaluateJavascript("mediaState($key,'$result',"+cmd.optInt("sequence")+")",null)
+                            }
+                        },900)
+                    }
+                    return
+                }
                 val intent = when (target) {
+                    "player" -> playbackIntent(query)
                     "expand" -> host.packageManager.getLaunchIntentForPackage(host.packageName)
                     "permissions" -> Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+host.packageName))
                     "app" -> apps[query]?.let { launchIntent(host, target, it) }
@@ -136,6 +181,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
 
     override fun onHide() {
         visible = false
+        scan?.cancel(true)
         generation++
         speech.background()
         if (loaded) panel.evaluateJavascript("endPanel()", null)
@@ -149,6 +195,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
             (panel.parent as? android.view.ViewGroup)?.removeView(panel)
             panel.destroy()
         }
+        loader.shutdownNow()
         super.onDestroy()
     }
 }

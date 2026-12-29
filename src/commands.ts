@@ -124,8 +124,39 @@ export function commandLine(raw:string) {
   return raw.trim().replace(/^(?:(?:ok(?:ay)?|ô kê|ừm?|uh|um|alright|hey tec|tec ơi|please|làm ơn|vui lòng)[\s,.!?…:]+)+(?=(?:open|launch|start|close|exit|quit|go to|visit|search|find|play|pause|stop|next|mở|bật|tắt|đóng|thoát|truy cập|tìm|phát|dừng|chuyển|trên|trong|nhấn|click|select|scroll|cuộn)\s)/iu,"");
 }
 
+export function naturalLine(raw:string) {
+  // Only remove polite prefixes when the next word is an action.
+  return commandLine(raw.normalize("NFC")).replace(/^(?:(?:tec ơi|hey tec|này tec|bạn có thể|mình muốn|cho mình|giúp mình|could you|can you|please|làm ơn|vui lòng)[\s,.:!?]+)+(?=(?:mở|bật|vào|phát|dừng|tạm dừng|chuyển|open|launch|play|pause|resume|next|previous)(?:\s|[.!?]|$))/iu,"")
+    .replace(/^(?:vào|truy cập ứng dụng|mở hộ|mở giùm)(?: cho)?(?: mình| tôi)?\s+/iu,"Mở ")
+    .replace(/^(?:bring up|pull up)\s+/iu,"Open ")
+    .replace(/^(play|pause|resume|next|previous|phát tiếp|phát nhạc|tạm dừng|bài tiếp theo|bài trước) (?:please|giúp mình|giúp tôi|đi|nhé|nha)[.!?]*$/iu,"$1");
+}
+export function playerFor(text:string,preferred=""){
+  const match=naturalLine(text).match(/^(?:phát(?: tiếp)?(?: nhạc)?|mở nhạc|play(?: music)?|resume(?: playback)?)(?: (?:trên|on|in) (spotify|youtube music|zing mp3))?[.!?]*$/iu);
+  if(!match)return "";
+  return ["Spotify","YouTube Music","Zing MP3"].find(name=>name.toLowerCase()===(match[1]||preferred).toLowerCase())||"";
+}
+export function destination(text:string) {
+  const match=text.trim().match(/^(.*\S)\s+(?:trên (?:máy tính|pc)|on (?:my )?(?:computer|pc))[.!?]*$/iu);
+  return {remote:!!match,line:match?.[1]??text};
+}
+export function wakePhrase(text:string) {
+  return text.normalize("NFC").trim().match(/^(?:tec ơi|hey tec|hi tec)(?:[\s,.!:?…]+(.*)|$)/iu)?.[1]?.trim() ??
+    (/^(?:tec ơi|hey tec|hi tec)$/iu.test(text.trim())?"":undefined);
+}
+export function firstVideo(text:string){
+  return /^(?:(?:nhấn|bấm|chọn|mở)(?: vào)? video đầu(?: tiên)?|(?:click|open|select|play) (?:the )?first video)[.!?]*$/iu.test(text.trim());
+}
+export function quickTarget(target:string) {
+  return ["time","app","calculator","chrome","notepad","site","resume","next","previous","pause"].includes(target);
+}
+export function transport(target:string) {
+  return ["resume","next","previous","pause"].includes(target);
+}
+
 export function command(raw: string) {
-  raw=commandLine(raw);
+  raw=naturalLine(raw);
+  if (/^(?:pause(?: music| playback)?|tạm dừng(?: nhạc| phát nhạc)?|dừng nhạc|ngừng phát nhạc)[.!?…]*$/iu.test(raw)) return {target:"pause",query:""};
   const chromeRequest=raw.toLowerCase().replace(/[.!?]+$/,"").replace(/\s+/g," ");
   if(/^(?:add|install|thêm|cài|cài đặt) (?:an? |the )?(?:chrome )?(?:extensions?|tiện ích(?: mở rộng)?)(?: (?:on |to |trên |vào |cho )?(?:google )?chrome)?$|^(?:open|mở) chrome web store$/u.test(chromeRequest))
     return {target:"chrome_store",name:"Chrome Web Store"};

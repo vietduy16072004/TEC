@@ -1,0 +1,100 @@
+.shell:not(.compact-assist):has(.rail){padding:0 0 0 218px}
+.rail{position:absolute;inset:0 auto 0 0;width:218px;display:flex;flex-direction:column;padding:18px 14px;gap:6px;background:var(--bg);border-right:1px solid var(--edge);overflow:auto;z-index:30}
+.rail button,.mini,.suggestions button{display:flex;gap:12px;align-items:center;justify-content:flex-start;min-height:44px;border-radius:13px}
+.rail .logo{padding-left:10px;margin-bottom:18px}
+.rail .logo img{width:90px}
+.rail small{margin:24px 10px 5px;text-transform:uppercase;letter-spacing:1.5px;color:var(--sub)}
+.rail .recent{font-size:13px;color:var(--muted);min-height:36px}
+.recent span{overflow:hidden;text-overflow:ellipsis}
+.rail svg{flex:none}
+.rail .current,.rail .fresh{background:linear-gradient(115deg,#437cff33,#9064ff22);color:var(--accent)}
+.rail .fresh{margin-top:auto}
+.shell:has(.rail)>header>.logo,.hamburger,.shade{display:none}
+.shell>.rail~header .tools{margin-left:auto}
+.shell:not(.compact-assist)>main{overflow:auto;justify-content:safe center;padding:12px 0}
+.shell:not(.compact-assist) .hero{flex:none;text-align:left;width:min(690px,calc(100% - 40px));overflow:visible}
+.shell:not(.compact-assist) .commands{width:min(690px,calc(100% - 40px));margin:24px 0 0;flex:none}
+.ribbon{height:clamp(86px,18vh,196px);width:100%;filter:drop-shadow(0 0 9px #6279ff70)}
+.hero h1{font-size:clamp(27px,4.6vh,42px);letter-spacing:-.035em}
+.hero .subtitle{margin:8px 0 0;max-width:100%;overflow:auto}
+.discover,.guide,.tiles button{background:radial-gradient(circle at 88% 30%,#4edcff22,transparent 45%),linear-gradient(120deg,#7775ff30,var(--surface));border:1px solid var(--edge);border-radius:22px;white-space:normal;text-align:left}
+.discover{display:flex;width:100%;align-items:center;justify-content:space-between;margin:24px 0 14px;padding:18px 24px;color:var(--fg);font-size:19px}
+.discover small{display:block;font-size:14px;color:var(--muted);margin-top:5px}
+.discover svg,.tiles svg{height:42px;width:42px;stroke-width:1.4;color:var(--accent);filter:drop-shadow(0 0 9px #6b9bff88);flex:none}
+.suggestions{display:flex;gap:8px;flex-wrap:wrap}
+.suggestions button{min-height:38px;gap:6px;background:var(--hi);border-radius:20px;font-size:13px;padding:0 13px}
+.suggestions svg{color:var(--accent);width:15px}
+.guide{padding:24px;font-size:21px}
+.guide p{font-size:16px;line-height:1.5;color:var(--muted);margin:12px 0}
+.guide button{width:38px;margin-right:8px;background:var(--hi)}
+.guide [aria-pressed=true]{background:#525adc;color:white}
+.explore h3{margin:24px 0 14px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:24px 0}
+.tiles button{display:flex;flex-direction:column;align-items:start;justify-content:space-between;gap:20px;padding:20px;font-size:16px;color:var(--fg)}
+.tiles button:nth-child(2n) svg{color:#38bbda}
+.compact-assist .ribbon{height:46px}
+.compact-assist main{animation:arrival 1.4s ease-out}
+@keyframes arrival{25%{box-shadow:inset 3px 0 20px #28ceff55,inset -4px 0 20px #986aff66}}
+@media(min-width:800px){.compact-assist main{border-radius:0}}
+@media(max-width:799px){
+ .shell:not(.compact-assist):has(.rail){padding:0}
+ .rail:not(.open),.mini{display:none}
+ .rail.open{width:min(80vw,310px)}
+ .shade{display:block;position:absolute;inset:0;z-index:29;background:#03041388}
+ .shell:has(.rail)>header>.logo,.hamburger{display:flex}
+ .hamburger{width:44px;min-height:44px;padding:0;align-items:center}
+ .hamburger svg{width:24px;height:24px}
+ .hero h1{font-size:clamp(25px,7vw,34px)}
+ .discover{padding:16px;font-size:17px}
+ .suggestions button{font-size:13px;min-height:40px}
+ .shell:not(.compact-assist) .commands{width:calc(100% - 32px)}
+}
+@media(max-height:610px){
+ .ribbon{height:66px}
+ .hero .discover,.hero .suggestions{display:none}
+ .shell:not(.compact-assist) .commands{margin-top:12px}
+}
+@media(prefers-reduced-motion:reduce){.compact-assist main{animation:none}}
+
+.tutorial,.voices{margin:18px 0;padding:16px;background:var(--tile);border:1px solid var(--edge);border-radius:18px}
+.tutorial summary{cursor:pointer;padding:8px;font-weight:600}
+.tutorial .guide{margin-top:12px}
+.voices select{display:block;width:100%;background:var(--surface);color:var(--fg);border:1px solid var(--edge);border-radius:10px;padding:12px;margin:14px 0}
+.voices button{background:var(--hi);margin:4px 8px 4px 0;min-height:44px}
+.voices p{color:var(--muted);line-height:1.45;margin:14px 0 6px}
+.entries>div:has(.day){flex-wrap:wrap}
+.day{flex:0 0 100%;color:var(--accent);font-size:14px}
+@media(min-width:900px){.tiles{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:340px){.tiles{grid-template-columns:1fr}}
+
+@media(max-width:730px){
+ .entries .history-row>span{flex:1 1 35%;min-width:0}
+ .entries .history-row>button{padding:0 6px;min-width:30px}
+ .entries .history-row{padding-inline:10px}
+}
+.compact-assist .hero{overflow:visible;flex:none}
+.compact-assist .commands{flex:none}
+
+@media(min-width:800px){
+ .shell.collapsed:has(.rail){padding-left:0}
+ .collapsed .rail{display:none}
+}
+@media(max-width:799px){.collapse{display:none}}
+
+.shell.desktop-mini{background:var(--bg);padding:0}
+.desktop-mini main{height:100%;width:100%;border-radius:0;padding:6px 14px 10px;justify-content:space-between}
+.desktop-mini .hero{min-height:0;flex:1;display:flex;flex-direction:column;justify-content:center}
+.desktop-mini .ribbon{flex:1;min-height:0;max-height:72px}
+.desktop-mini .subtitle{margin:4px auto;font-size:14px;max-width:100%;flex:none;max-height:42px}
+.desktop-mini .commands{margin-top:4px}
+.desktop-mini .commands .sent-voice{max-height:24px;margin:0;overflow:auto}
+.desktop-mini .mic-help{margin:0;min-height:30px}
+
+.voices h3{margin:16px 0 10px}
+.voice-list{max-height:300px;overflow:auto}
+.voice-list>div,.voice-list label{display:flex;align-items:center;gap:12px}
+.voice-list>div{justify-content:space-between;border-bottom:1px solid var(--edge);padding-block:8px}
+.voice-list span{overflow-wrap:anywhere}
+.voice-list small{display:block;color:var(--muted);margin-top:5px}
+.voice-list input{accent-color:#8176ff;width:18px;height:18px;flex:none}
+.voice-list label{flex:1;min-width:0}

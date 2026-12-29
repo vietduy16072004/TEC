@@ -22,6 +22,11 @@ struct Session {
 }
 static MIC: Mutex<Option<Session>> = Mutex::new(None);
 
+// An interim frame may be silent or too short. Keep recording for the next poll.
+fn ends_capture(op: &str, failed: bool) -> bool {
+    matches!(op, "stop" | "cancel" | "finish") || (failed && op != "preview")
+}
+
 #[tauri::command]
 pub fn microphones() -> Result<Value, String> {
     let host = cpal::default_host();
@@ -191,12 +196,44 @@ fn operation(op: &str, device: &str) -> Result<(Value, Option<Vec<i16>>), String
     }
     Ok((json!({}), None))
 }
+static OWNER: Mutex<Option<String>> = Mutex::new(None);
+pub fn release_panel(){
+    if let Ok(mut owner)=OWNER.lock(){
+        if owner.as_deref()==Some("floating"){
+            let _=operation("cancel","");
+            *owner=None;
+        }
+    }
+}
+
 #[tauri::command]
-pub async fn capture(op: String, device: String, lang: String) -> Result<Value, String> {
+pub async fn capture(window:tauri::Window,op:String,device:String,lang:String)->Result<Value,String>{
+    let label=window.label().to_string();
+    let preview=op=="preview";
+    let (v,pcm)=tauri::async_runtime::spawn_blocking(move ||{
+        let mut owner=OWNER.lock().map_err(crate::error)?;
+        if owner.as_ref().is_some_and(|v| v!=&label) || (op!="start" && owner.is_none()){
+            return Err("MIC_ACCESS".into());
+        }
+        let result=operation(&op,&device);
+        if ends_capture(&op, result.is_err()) {
+            if result.is_err(){let _=operation("cancel","");}
+            *owner=None;
+        }else if op=="start"{*owner=Some(label);}
+        result
+    }).await.map_err(crate::error)??;
+    recognize_frame(v,pcm,lang,preview).await
+}
+
+#[cfg(test)]
+async fn test_capture(op: String, device: String, lang: String) -> Result<Value, String> {
     let preview=op=="preview";
     let (v, pcm) = tauri::async_runtime::spawn_blocking(move || operation(&op, &device))
         .await
         .map_err(crate::error)??;
+    recognize_frame(v,pcm,lang,preview).await
+}
+async fn recognize_frame(v:Value,pcm:Option<Vec<i16>>,lang:String,preview:bool)->Result<Value,String>{
     if let Some(data) = pcm {
         let text = if preview {
             crate::recognize(data, lang, true).await?
@@ -209,6 +246,16 @@ pub async fn capture(op: String, device: String, lang: String) -> Result<Value, 
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn failed_preview_keeps_capture_open() {
+        assert!(!ends_capture("preview", true));
+        assert!(!ends_capture("poll", false));
+        assert!(ends_capture("poll", true));
+        for op in ["stop", "cancel", "finish"] {
+            assert!(ends_capture(op, false));
+            assert!(ends_capture(op, true));
+        }
+    }
     use super::*;
     #[test]
     #[ignore = "Opens the local default microphone briefly, discards all samples"]
@@ -268,7 +315,7 @@ mod tests {
             })),
             quit,
         });
-        let text = tauri::async_runtime::block_on(capture("preview".into(), "".into(), "en".into())).unwrap();
+        let text = tauri::async_runtime::block_on(test_capture("preview".into(), "".into(), "en".into())).unwrap();
         println!("Preview while recording: {}", text["text"]);
         assert!(text["text"].as_str().unwrap().to_lowercase().contains("calculator"));
         assert!(operation("poll", "").is_ok());

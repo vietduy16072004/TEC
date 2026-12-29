@@ -1,5 +1,5 @@
 {
- "manifest_version":3,"name":"TEC • Browser companion","version":"3.10.0",
+ "manifest_version":3,"name":"TEC • Browser companion","version":"4.0.0",
  "description":"Pair once with TEC Desktop and control the active tab on sites you approve.",
  "permissions":["activeTab","scripting","storage","alarms"],
  "optional_host_permissions":["https://*/*"],

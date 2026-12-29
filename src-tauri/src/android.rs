@@ -37,8 +37,10 @@ pub async fn speak(handle: State<'_, Handle>, lang: String, text: String) -> Res
 pub async fn phone(handle: State<'_, Handle>, op: String, args: Value) -> Result<Value, String> {
     let method = match op.as_str() {
         "scan" => "scan",
+        "playback" => "playback",
         "voice" => "voice",
         "assistant" => "assistant",
+        "speech" => "speak",
         "spotify" => "spotify",
         "permissions" => "permissions",
         "pick" => "pick",

@@ -37,8 +37,17 @@ class InlineSpeech(private val host:android.content.Context) {
     private var volume=0.0
     private val handler=Handler(Looper.getMainLooper())
     private val deadline=Runnable { fail("MIC_TIMEOUT") }
-    private fun release(){
+    private val startupTimeout=Runnable { if(phase=="starting") fail("MIC_SERVICE") }
+    private val noSpeechTimeout=Runnable { if(phase=="listening" && transcript.isBlank()) command("stop",lang,false) }
+    private fun processing(){
+        phase="processing"
         handler.removeCallbacks(deadline)
+        handler.postDelayed(deadline,if(host is MainActivity) 8000L else 3000L)
+    }
+    private fun release(){
+        handler.removeCallbacks(noSpeechTimeout)
+        handler.removeCallbacks(deadline)
+        handler.removeCallbacks(startupTimeout)
         val old=engine
         engine=null
         old?.destroy()
@@ -57,10 +66,13 @@ class InlineSpeech(private val host:android.content.Context) {
     fun background(){
         if(engine!=null || phase=="permission") fail("MIC_PAUSED")
     }
+    private var localOnly=false
     private var appHints=false
-    fun command(op:String,locale:String,hints:Boolean):JSObject {
+    private var knownApps:Collection<String>?=null
+    fun command(op:String,locale:String,hints:Boolean,available:Collection<String>?=null):JSObject {
         when(op){
-            "start" -> {
+            "start","wake" -> {
+                localOnly=op=="wake"
                 release()
                 transcript=""
                 error=""
@@ -68,6 +80,7 @@ class InlineSpeech(private val host:android.content.Context) {
                 val system=java.util.Locale.getDefault()
                 lang=if(locale=="en-US" && system.language=="en" && system.country.isNotBlank()) system.toLanguageTag() else locale
                 appHints=hints
+                knownApps=available
                 if(host.checkSelfPermission(RECORD_AUDIO)==PERMISSION_GRANTED) listen()
                 else if(host is MainActivity) {
                     phase="permission"
@@ -75,10 +88,8 @@ class InlineSpeech(private val host:android.content.Context) {
                 } else fail("MIC_DENIED")
             }
             "stop" -> if(phase=="listening" || phase=="starting"){
-                phase="processing"
-                engine?.stopListening()
-                handler.removeCallbacks(deadline)
-                handler.postDelayed(deadline,8000)
+                processing()
+                try { engine?.stopListening() } catch (_:RuntimeException) { fail("MIC_SERVICE") }
             }
             "cancel" -> {
                 release()
@@ -99,6 +110,8 @@ class InlineSpeech(private val host:android.content.Context) {
         phase="starting"
         try {
             val recognizer=when{
+                localOnly && Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(host) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(host)
+                localOnly -> return fail("MIC_LOCAL")
                 SpeechRecognizer.isRecognitionAvailable(host) -> SpeechRecognizer.createSpeechRecognizer(host)
                 Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(host) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(host)
                 else -> return fail("MIC_SERVICE")
@@ -106,10 +119,12 @@ class InlineSpeech(private val host:android.content.Context) {
             engine=recognizer
             recognizer.setRecognitionListener(object:RecognitionListener{
                 override fun onReadyForSpeech(params:Bundle?) {
-                    if(engine===recognizer && phase=="starting") phase="listening"
+                    if(engine===recognizer && phase=="starting"){
+                        phase="listening"
+                    }
                 }
                 override fun onPartialResults(results:Bundle?) {
-                    if(engine===recognizer) results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf{it.isNotBlank()}?.let{transcript=it}
+                    if(engine===recognizer) results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf{it.isNotBlank()}?.let{onBeginningOfSpeech();transcript=it}
                 }
                 override fun onResults(results:Bundle?) {
                     if(engine!==recognizer) return
@@ -132,10 +147,15 @@ class InlineSpeech(private val host:android.content.Context) {
                         else -> "MIC_SERVICE"
                     })
                 }
-                override fun onBeginningOfSpeech(){}
+                override fun onBeginningOfSpeech(){
+                    if(engine!==recognizer)return
+                    if(phase=="starting") phase="listening"
+                }
                 override fun onRmsChanged(rmsdB:Float){if(engine===recognizer) volume=(rmsdB/10.0).coerceIn(0.0,1.0)}
                 override fun onBufferReceived(buffer:ByteArray?){}
-                override fun onEndOfSpeech(){if(engine===recognizer){phase="processing";handler.removeCallbacks(deadline);handler.postDelayed(deadline,8000)}}
+                override fun onEndOfSpeech(){
+                    if(engine===recognizer && phase!="processing") processing()
+                }
                 override fun onEvent(eventType:Int,params:Bundle?){}
             })
             val speechIntent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -143,16 +163,21 @@ class InlineSpeech(private val host:android.content.Context) {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,750L)
+            if(localOnly)speechIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
             if(lang.startsWith("en")) speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
             if(Build.VERSION.SDK_INT>=33) {
                 val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt")
                 val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common
-                val apps=if(!appHints) hints else hints + host.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
-                    .map { it.loadLabel(host.packageManager).toString().take(50) }.distinct().take(150)
+                val apps=if(!appHints) hints else hints + (knownApps?.take(150)?.map { it.take(50) } ?: host.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+                    .map { it.loadLabel(host.packageManager).toString().take(50) }.distinct().take(150))
                 speechIntent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,ArrayList(apps))
             }
             recognizer.startListening(speechIntent)
-            handler.postDelayed(deadline,60000)
+            if(host !is MainActivity){
+                handler.postDelayed(startupTimeout,5000)
+                handler.postDelayed(noSpeechTimeout,10000)
+            }
+            handler.postDelayed(deadline,if(host is MainActivity) 60000L else 20000L)
         }catch(e:SecurityException){fail("MIC_DENIED")}catch(e:Exception){fail("MIC_SERVICE")}
     }
 }
