@@ -10,6 +10,8 @@ Use English or Vietnamese to launch apps, control music and work with visible co
 
 ## Install the 4.0.0 sandbox preview
 
+Already using 4.0.0? Download the refreshed files manually. The version number has not changed, so the automatic updater will not offer this build. Install the APK over the existing sandbox app. Close TEC on Windows, extract the complete ZIP into a fresh folder and launch the new executable. Replace the files in your unpacked extension folder and click **Reload** in the browser's extension manager.
+
 Run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the SHA-256 value beside the download on GitHub. These are evaluation builds. Back up local data before upgrading.
 
 | Download | Getting started |
@@ -30,11 +32,30 @@ Run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the SHA-
 
 - **Music player** — Choose **Active session**, Spotify, YouTube Music or Zing MP3. If playback does not start, open the selected app and play a track once. A sent request alone does not confirm playback.
 - **Voice library** — Select the interface language, use **Preview** to hear a voice and choose **Save voice**. The list depends on the device. **On device** and **Online** describe speech output. Android voice input may require a separate language pack.
-- **Wake by voice** — Select this device, finish any draft or task and start listening in Settings. Say **TEC ơi** in Vietnamese or **Hey TEC** in English. Keep TEC in focus. The local wake session lasts up to five minutes and stops when TEC loses focus. Follow-up commands use normal speech recognition. Continuous listening on the lock screen is unavailable.
+- **Vietnamese reading styles** — Mộc, An, Mai, Lam, Minh and Hạ use installed voices with different speaking rates and pitches. Several styles may share a speaker. Use **Manage Android voices** for system voice options.
+- **Preferences → Send after 3 seconds** — Supported local voice commands count down after recognition. Edit the text or cancel to prevent automatic execution. Use the paper plane to send immediately. PC requests from the Android panel still require review.
+
+### Wake by voice
+
+In **Settings → Wake by voice**, choose **Test** and say “Hi Tét”, “Này Tét”, “Tét ơi” or “Hey TEC”. For hands-free use, wait for the listening panel before speaking your command.
+
+- **In TEC** — The in-app listening session lasts up to five minutes and stops when TEC loses focus.
+- **Across apps** — Turn on **Listen across apps** for the current session. On Android 12 or later, select TEC as the default digital assistant, allow microphone access and install the on-device language pack if needed. Listening pauses when the device is locked. Stop from Settings or the microphone notification. On Windows, keep TEC running with its local voice files and use **Stop wake listening** to turn it off.
+- **Privacy and battery** — Wake detection runs locally. The microphone stays in use while listening and can increase battery and CPU use. Follow-up commands use normal speech recognition. Android speech providers may use the network.
+
+### Try the compact assistant
+
+| Say | Where to test |
+| --- | --- |
+| “Tắt nhạc”, “Dừng nhạc” or “Stop” | Start playback first. TEC requests a pause so you can resume later. |
+| “Mở video đầu tiên” | Open TEC over a visible YouTube video list. On Windows, allow the active www.youtube.com tab in the paired extension. |
+| “Mở phiên chat đầu tiên” | Open TEC over the Messenger inbox. On Windows, use an approved www.messenger.com inbox tab. This opens a conversation without sending a message. |
+
+On Android, selecting visible items requires the optional TEC Accessibility service. A different layout, a hidden item or an unrecognized label may prevent selection. Confirm the result in the target app.
 
 ## More commands
 
-Choose **EN** or **VI**. Tap the microphone and tap the **paper plane** once to send. TEC shows the submitted text. Use **■** to review or edit first. Windows transcribes locally and Android uses the system speech provider, which may use a network connection.
+Choose **EN** or **VI**. Tap the microphone, speak and wait for the countdown or press the **paper plane** to send. TEC shows the submitted text. Use **■** to review or edit first. Windows transcribes locally and Android uses the system speech provider, which may use a network connection.
 
 | Command | Result |
 | --- | --- |

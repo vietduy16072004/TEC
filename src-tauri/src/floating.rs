@@ -1,6 +1,11 @@
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[tauri::command]
+pub fn mini_visible(app:AppHandle)->bool{
+    app.get_webview_window("floating").is_some()
+}
+
+#[tauri::command]
 pub async fn panel(app: AppHandle, action: String) -> Result<(), String> {
     let current = app.get_webview_window("floating");
     if action == "expand" {
@@ -9,6 +14,7 @@ pub async fn panel(app: AppHandle, action: String) -> Result<(), String> {
         main.show().map_err(super::error)?;
         main.set_focus().map_err(super::error)?;
     }
+    if action=="wake" && current.is_some(){return Ok(())}
     if let Some(w) = current {
         if let (Ok(Some(m)), Ok(pos), Ok(dir)) = (
             w.current_monitor(),
@@ -20,7 +26,7 @@ pub async fn panel(app: AppHandle, action: String) -> Result<(), String> {
         }
         return w.destroy().map_err(super::error);
     }
-    if action != "open" {
+    if action != "open" && action != "wake" {
         return Ok(());
     }
     let main = app.get_webview_window("main").ok_or("Missing TEC")?;

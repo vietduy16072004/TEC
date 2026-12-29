@@ -64,7 +64,7 @@ class SpotifyControls : AccessibilityService() {
     }
 
     // Only target a visible, labelled video in the top application behind TEC.
-    fun firstVideo():Boolean {
+    fun firstVideo(chat:Boolean=false):Boolean {
         if(active!=null || getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked!=false)return false
         val window=windows.sortedByDescending{it.layer}.firstOrNull{
             it.type==android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
@@ -72,18 +72,33 @@ class SpotifyControls : AccessibilityService() {
         } ?: return false
         val root=window.root ?: return false
         val pkg=root.packageName?.toString() ?: return false
-        if(pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return false
+        if(chat && pkg!="com.facebook.orca")return false
+        if(!chat && pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return false
         val duration=Regex("""\b\d{1,2}:\d{2}\b|\b\d+ (?:minutes?|seconds?|phút|giây)\b""")
-        val candidates=nodes(root,pkg).mapNotNull { item ->
+        val visible=nodes(root,pkg)
+        val filters=setOf("tất cả","chưa đọc","nhóm","all","unread","groups")
+        val below=if(chat)visible.filter{it.labels().any{l->l in filters}}.maxOfOrNull{
+            android.graphics.Rect().also { r->it.getBoundsInScreen(r) }.bottom
+        } ?: return false else 0
+        val video=Regex("""lượt xem|views?\b|danh sách kết hợp|tuyển tập|^mix[ :]|playlist|video renderer""")
+        val stamp=Regex("""\b\d{1,2}:\d{2}\b|\b(?:th ?[2-7]|cn|mon|tue|wed|thu|fri|sat|sun|yesterday|hôm qua|\d+ (?:phút|giờ|min|hours?))\b|(?:bạn|you):""")
+        val blocked=Regex("""sponsored|được tài trợ|quảng cáo|advertisement|^ad\b|^shorts\b""")
+        val candidates=visible.mapNotNull { item ->
             val text=item.labels().joinToString(" ")
-            if(!duration.containsMatchIn(text))return@mapNotNull null
+            if(chat){
+                if(!stamp.containsMatchIn(text) && !item.id().contains("thread"))return@mapNotNull null
+            }else if(!duration.containsMatchIn(text) && !(pkg=="com.google.android.youtube" &&
+                (video.containsMatchIn(text)||item.id() in setOf("video_title","video_thumbnail"))))return@mapNotNull null
             val button=item.clickable(pkg) ?: return@mapNotNull null
             val label=button.labels().joinToString(" ")
             if(pkg=="com.android.chrome" && !label.contains("youtube") && !label.contains("video"))return@mapNotNull null
-            if(Regex("sponsored|quảng cáo|advertisement").containsMatchIn(label))return@mapNotNull null
+            if(blocked.containsMatchIn(text)||blocked.containsMatchIn(label))return@mapNotNull null
             val bounds=android.graphics.Rect()
             button.getBoundsInScreen(bounds)
-            if(bounds.isEmpty)return@mapNotNull null
+            if(bounds.isEmpty || bounds.top<below || bounds.height()>resources.displayMetrics.heightPixels*.8)return@mapNotNull null
+            if(chat && bounds.width()<resources.displayMetrics.widthPixels*.55)return@mapNotNull null
+            if(visible.any { other -> other.labels().any(blocked::containsMatchIn) &&
+                android.graphics.Rect().also { other.getBoundsInScreen(it) }.let { !it.isEmpty && bounds.contains(it) } })return@mapNotNull null
             button to bounds
         }.distinctBy{it.first}.sortedWith(compareBy({it.second.top},{it.second.left}))
         val best=candidates.firstOrNull() ?: return false

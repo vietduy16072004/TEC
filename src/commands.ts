@@ -141,8 +141,11 @@ export function destination(text:string) {
   return {remote:!!match,line:match?.[1]??text};
 }
 export function wakePhrase(text:string) {
-  return text.normalize("NFC").trim().match(/^(?:tec ơi|hey tec|hi tec)(?:[\s,.!:?…]+(.*)|$)/iu)?.[1]?.trim() ??
-    (/^(?:tec ơi|hey tec|hi tec)$/iu.test(text.trim())?"":undefined);
+  return text.normalize("NFC").trim().match(/^(?:(?:tec|tét|tết|tet) ơi|(?:hi|hey|hai|này) (?:tec|tét|tết|tet))(?:[\s,.!:?…]+(.*)|$)/iu)?.[1]?.trim() ??
+    (/^(?:(?:tec|tét|tết|tet) ơi|(?:hi|hey|hai|này) (?:tec|tét|tết|tet))$/iu.test(text.trim())?"":undefined);
+}
+export function firstChat(text:string) {
+  return /^(?:(?:mở|vào|nhấn|bấm|chọn)(?: vào)? (?:tin nhắn|(?:phiên|phin|phiêu|phim|phiến|phien|đoạn) (?:chat|chát|chắt)|cuộc (?:trò chuyện|hội thoại)|chat)(?: (?:đầu(?: tiên)?|thứ (?:nhất|1)))?|(?:open|select) (?:the )?first (?:chat|message|conversation))[.!?…]*$/iu.test(text.trim());
 }
 export function firstVideo(text:string){
   return /^(?:(?:nhấn|bấm|chọn|mở)(?: vào)? video đầu(?: tiên)?|(?:click|open|select|play) (?:the )?first video)[.!?]*$/iu.test(text.trim());
@@ -156,7 +159,7 @@ export function transport(target:string) {
 
 export function command(raw: string) {
   raw=naturalLine(raw);
-  if (/^(?:pause(?: music| playback)?|tạm dừng(?: nhạc| phát nhạc)?|dừng nhạc|ngừng phát nhạc)[.!?…]*$/iu.test(raw)) return {target:"pause",query:""};
+  if (/^(?:stop(?: music| playback| the music)?|tắt nhạc|dừng|ngừng nhạc|pause(?: music| playback)?|tạm dừng(?: nhạc| phát nhạc)?|dừng nhạc|ngừng phát nhạc)[.!?…]*$/iu.test(raw)) return {target:"pause",query:""};
   const chromeRequest=raw.toLowerCase().replace(/[.!?]+$/,"").replace(/\s+/g," ");
   if(/^(?:add|install|thêm|cài|cài đặt) (?:an? |the )?(?:chrome )?(?:extensions?|tiện ích(?: mở rộng)?)(?: (?:on |to |trên |vào |cho )?(?:google )?chrome)?$|^(?:open|mở) chrome web store$/u.test(chromeRequest))
     return {target:"chrome_store",name:"Chrome Web Store"};

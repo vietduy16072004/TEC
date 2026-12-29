@@ -185,13 +185,16 @@ async function operate(job) {
       nodes.push(el);
       controls.push({ role, label });
     }
-    if (job.firstVideo) {
-      if (location.origin !== "https://www.youtube.com") throw Error();
+    if (job.firstVideo || job.firstChat) {
+      if (location.origin !== (job.firstChat ? "https://www.messenger.com" : "https://www.youtube.com")) throw Error();
       const candidates = nodes.filter((el,i) => {
         if (controls[i].role !== "link" || el.hasAttribute("download") ||
             (el.target && el.target !== "_self") ||
             el.closest("ytd-ad-slot-renderer,ytd-promoted-video-renderer")) return false;
         const url = new URL(el.href);
+        if(job.firstChat)return url.origin===location.origin &&
+          /^\/(?:e2ee\/)?t\/\d+\/?$/.test(url.pathname) &&
+          !url.search && !url.hash && !!el.closest('[role="grid"],[role="list"],[role="navigation"],nav');
         return url.origin === location.origin && url.pathname === "/watch" &&
           /^[\w-]{11}$/.test(url.searchParams.get("v") || "");
       }).sort((a,b) => {
@@ -209,7 +212,7 @@ async function operate(job) {
         nodes.push(null);
       }
     const scope =
-      (job.firstVideo?"first-video|":"") + location.origin +
+      (job.firstChat?"first-chat|":job.firstVideo?"first-video|":"") + location.origin +
       "|" +
       performance.timeOrigin +
       "|" +

@@ -208,10 +208,19 @@ pub fn release_panel(){
 
 #[tauri::command]
 pub async fn capture(window:tauri::Window,op:String,device:String,lang:String)->Result<Value,String>{
-    let label=window.label().to_string();
+    let background=op.starts_with("wake:");
+    let op=op.strip_prefix("wake:").unwrap_or(&op).to_owned();
+    let label=if background {
+        if window.label()!="main"{return Err("MIC_ACCESS".into())}
+        "wake".to_owned()
+    }else{window.label().to_string()};
     let preview=op=="preview";
     let (v,pcm)=tauri::async_runtime::spawn_blocking(move ||{
         let mut owner=OWNER.lock().map_err(crate::error)?;
+        if op=="start" && !background && owner.as_deref()==Some("wake") {
+            let _=operation("cancel","");
+            *owner=None;
+        }
         if owner.as_ref().is_some_and(|v| v!=&label) || (op!="start" && owner.is_none()){
             return Err("MIC_ACCESS".into());
         }
