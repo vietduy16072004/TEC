@@ -599,3 +599,551 @@ mod playback_tests {
         }
     }
 }
+
+fn media_label(action: &str, label: &str) -> bool {
+    let label = label.split('(').next().unwrap_or("").trim();
+    let k = fold(label);
+    match action {
+        "play" => matches!(k.as_str(), "play" | "phat" | "resume" | "tiep tuc"),
+        "pause" => matches!(k.as_str(), "pause" | "tam dung"),
+        "next" => matches!(
+            k.as_str(),
+            "next" | "next track" | "next video" | "tiep theo" | "bai tiep theo"
+        ),
+        "previous" => matches!(
+            k.as_str(),
+            "previous" | "previous track" | "previous video" | "truoc" | "bai truoc"
+        ),
+        "forward" | "back" => matches!(
+            k.as_str(),
+            "seek slider"
+                | "seek"
+                | "thanh tua"
+                | "thanh truot tim kiem"
+                | "playback position"
+                | "progress"
+        ),
+        _ => false,
+    }
+}
+pub fn media(name: &str, action: &str, query: &str, hint: &str) -> Result<String, String> {
+    let yt = fold(name) == "youtube";
+    if action == "video" {
+        crate::launch("youtube", query)?;
+    }
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED)
+            .ok()
+            .map_err(crate::error)?;
+        let result = (|| {
+            let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                .map_err(crate::error)?;
+            let by_type = |t: UIA_CONTROLTYPE_ID| {
+                ui.CreatePropertyCondition(UIA_ControlTypePropertyId, &t.0.into())
+                    .map_err(crate::error)
+            };
+            let slider = matches!(action, "forward" | "back");
+            let cond = by_type(if slider {
+                UIA_SliderControlTypeId
+            } else if action == "video" {
+                UIA_HyperlinkControlTypeId
+            } else {
+                UIA_ButtonControlTypeId
+            })?;
+            // Query the learned accessible name first. A miss (e.g. language change)
+            // falls back to role-based discovery. Never replay coordinates.
+            let learned = hint
+                .strip_prefix(if slider { "slider:" } else { "button:" })
+                .filter(|label| media_label(action, label))
+                .and_then(|label| {
+                    ui.CreatePropertyCondition(
+                        UIA_NamePropertyId,
+                        &windows::core::BSTR::from(label).into(),
+                    )
+                    .ok()
+                })
+                .and_then(|exact| ui.CreateAndCondition(&cond, &exact).ok());
+            for _ in 0..if action == "video" { 16 } else { 1 } {
+                if action == "video" {
+                    std::thread::sleep(std::time::Duration::from_millis(450));
+                }
+                let mut found = Vec::new();
+                for w in windows()? {
+                    let browser =
+                        matches!(w.exe.as_str(), "chrome" | "msedge" | "firefox" | "brave");
+                    if yt {
+                        if !browser || !w.title.to_lowercase().contains("youtube") {
+                            continue;
+                        }
+                    } else if browser || !w.labels.iter().any(|s| matches_label(s, name)) {
+                        continue;
+                    }
+                    let Ok(mut root) = ui.ElementFromHandle(w.hwnd) else {
+                        continue;
+                    };
+                    if yt {
+                        let Ok(doc) = root
+                            .FindFirst(TreeScope_Descendants, &by_type(UIA_DocumentControlTypeId)?)
+                        else {
+                            continue;
+                        };
+                        let Ok(addr) = doc
+                            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                        else {
+                            continue;
+                        };
+                        let Ok(url) =
+                            url::Url::parse(&addr.CurrentValue().unwrap_or_default().to_string())
+                        else {
+                            continue;
+                        };
+                        if !matches!(
+                            url.host_str(),
+                            Some("www.youtube.com" | "youtube.com" | "m.youtube.com")
+                        ) {
+                            continue;
+                        }
+                        if action == "video"
+                            && (url.path() != "/results"
+                                || !url
+                                    .query_pairs()
+                                    .any(|(k, v)| k == "search_query" && v == query))
+                        {
+                            continue;
+                        }
+                        root = doc;
+                    }
+                    let cached = learned
+                        .as_ref()
+                        .and_then(|rule| root.FindAll(TreeScope_Descendants, rule).ok())
+                        .filter(|hits| {
+                            hits.Length().unwrap_or(0) > 0
+                                && (0..hits.Length().unwrap_or(0)).any(|i| {
+                                    hits.GetElement(i).is_ok_and(|n| {
+                                        n.CurrentIsEnabled().unwrap_or_default().as_bool()
+                                            && !n.CurrentIsOffscreen().unwrap_or(BOOL(1)).as_bool()
+                                    })
+                                })
+                        });
+                    let Ok(nodes) = cached
+                        .map(Ok)
+                        .unwrap_or_else(|| root.FindAll(TreeScope_Descendants, &cond))
+                    else {
+                        continue;
+                    };
+                    for i in 0..nodes.Length().unwrap_or(0).min(600) {
+                        let Ok(el) = nodes.GetElement(i) else {
+                            continue;
+                        };
+                        if !el.CurrentIsEnabled().unwrap_or_default().as_bool()
+                            || el.CurrentIsOffscreen().unwrap_or(BOOL(1)).as_bool()
+                        {
+                            continue;
+                        }
+                        let label = el.CurrentName().unwrap_or_default().to_string();
+                        let key = if action == "video" {
+                            if !format!(" {} ", fold(&label))
+                                .contains(&format!(" {} ", fold(query)))
+                            {
+                                continue;
+                            }
+                            "link:title".to_string()
+                        } else {
+                            if !yt && matches!(action, "next" | "previous") {
+                                let id = el
+                                    .CurrentAutomationId()
+                                    .unwrap_or_default()
+                                    .to_string()
+                                    .to_lowercase();
+                                if !["player", "track", "media", "playback"]
+                                    .iter()
+                                    .any(|term| id.contains(term) || fold(&label).contains(term))
+                                {
+                                    continue;
+                                }
+                            }
+                            if !media_label(action, &label)
+                                || label.len() > 90
+                                || (label.contains('(')
+                                    && !["(k)", "(Shift+N)", "(Shift+P)"].iter().any(|shortcut| {
+                                        label
+                                            .split_once('(')
+                                            .is_some_and(|(_, tail)| tail == &shortcut[1..])
+                                    }))
+                            {
+                                continue;
+                            }
+                            format!("{}:{}", if slider { "slider" } else { "button" }, label)
+                        };
+                        found.push((el, key));
+                    }
+                }
+                if found.is_empty() {
+                    continue;
+                }
+                if found.iter().any(|(_, k)| k == hint) {
+                    found.retain(|(_, k)| k == hint);
+                }
+                if found.len() != 1 {
+                    return Err("MEDIA_AMBIGUOUS".into());
+                }
+                let (el, key) = found.pop().unwrap();
+                if slider {
+                    let range: IUIAutomationRangeValuePattern = el
+                        .GetCurrentPatternAs(UIA_RangeValuePatternId)
+                        .map_err(crate::error)?;
+                    let max = range.CurrentMaximum().map_err(crate::error)?;
+                    let now = range.CurrentValue().map_err(crate::error)?;
+                    if !yt || max <= 0.0 {
+                        return Err("MEDIA_MISSING".into());
+                    }
+                    range
+                        .SetValue(
+                            (now + if action == "forward" { 5.0 } else { -5.0 })
+                                .max(0.0)
+                                .min(max),
+                        )
+                        .map_err(crate::error)?;
+                } else {
+                    let button: IUIAutomationInvokePattern = el
+                        .GetCurrentPatternAs(UIA_InvokePatternId)
+                        .map_err(crate::error)?;
+                    button.Invoke().map_err(crate::error)?;
+                }
+                return Ok(key);
+            }
+            Err("MEDIA_MISSING".to_string())
+        })();
+        CoUninitialize();
+        result
+    }
+}
+#[test]
+fn media_controls() {
+    assert!(media_label("play", "Play (k)"));
+    assert!(media_label("pause", "Tạm dừng (k)"));
+    assert!(!media_label("next", "Next payment"));
+    assert!(!media_label("play", "Play all"));
+}
+
+#[test]
+#[ignore = "requires TECPlayerFixture.exe in the interactive session"]
+fn live_media_fixture() {
+    let first = media("TECPlayerFixture", "play", "", "").unwrap();
+    assert_eq!(first, "button:Play");
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert_eq!(
+        media("TECPlayerFixture", "play", "", &first).unwrap(),
+        first
+    );
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert_eq!(
+        media("TECPlayerFixture", "play", "", &first).unwrap(),
+        "button:Phát"
+    );
+}
+
+use crate::agent::{Control, Request, Screen};
+pub fn interact(r: &Request) -> Result<Screen, String> {
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED)
+            .ok()
+            .map_err(crate::error)?;
+        let result = inspect_task(r);
+        CoUninitialize();
+        result
+    }
+}
+unsafe fn inspect_task(r: &Request) -> Result<Screen, String> {
+    let ui: IUIAutomation =
+        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(crate::error)?;
+    let site = r.name.strip_prefix("https://");
+    let mut candidates = vec![];
+    for w in windows()? {
+        let browser = matches!(w.exe.as_str(), "chrome" | "msedge" | "firefox" | "brave");
+        if site.is_some() && !browser
+            || site.is_none() && (browser || !w.labels.iter().any(|s| matches_label(s, &r.name)))
+        {
+            continue;
+        }
+        if let Ok((root, scope)) = task_root(&ui, &w, site) {
+            candidates.push((w, root, scope));
+        }
+    }
+    if candidates.len() != 1 {
+        return Err(if candidates.is_empty() {
+            "NO_UI"
+        } else {
+            "AMBIGUOUS_UI"
+        }
+        .into());
+    }
+    let (w, root, scope) = candidates.pop().unwrap();
+    let (screen, items) = controls(&ui, &root, scope, w.hwnd, r.vision)?;
+    let Some(c) = &r.pick else { return Ok(screen) };
+    let index = crate::agent::validate(r, &screen).map_err(|e| {
+        if e == "STALE_UI" {
+            "BEFORE_STALE".to_string()
+        } else {
+            e
+        }
+    })?;
+    let el = &items[index];
+    if !el.CurrentIsEnabled().unwrap_or_default().as_bool()
+        || el.CurrentIsPassword().unwrap_or(BOOL(1)).as_bool()
+        || (if c.role == "scroll" {
+            false
+        } else if c.role == "visual" {
+            !el.CurrentName()
+                .map_err(crate::error)?
+                .to_string()
+                .trim()
+                .is_empty()
+        } else {
+            el.CurrentName().map_err(crate::error)?.to_string().trim() != c.label
+        })
+    {
+        return Err("STALE_UI".into());
+    }
+    if task_root(&ui, &w, site)?.1 != screen.scope {
+        return Err("STALE_UI".into());
+    }
+    let mut verified = false;
+    match c.role.as_str() {
+        "scroll" => {
+            let p: IUIAutomationScrollPattern = el
+                .GetCurrentPatternAs(UIA_ScrollPatternId)
+                .map_err(crate::error)?;
+            let before = p.CurrentVerticalScrollPercent().map_err(crate::error)?;
+            p.Scroll(
+                ScrollAmount_NoAmount,
+                if c.label == "Scroll down" {
+                    ScrollAmount_LargeIncrement
+                } else {
+                    ScrollAmount_LargeDecrement
+                },
+            )
+            .map_err(crate::error)?;
+            verified = p.CurrentVerticalScrollPercent().is_ok_and(|v| v != before);
+        }
+        "input" => {
+            let field: IUIAutomationValuePattern = el
+                .GetCurrentPatternAs(UIA_ValuePatternId)
+                .map_err(crate::error)?;
+            if field.CurrentIsReadOnly().map_err(crate::error)?.as_bool() {
+                return Err("READ_ONLY".into());
+            }
+            field
+                .SetValue(&windows::core::BSTR::from(&r.value))
+                .map_err(crate::error)?;
+            verified = field.CurrentValue().is_ok_and(|v| v.to_string() == r.value);
+        }
+        "toggle" => {
+            let p: IUIAutomationTogglePattern = el
+                .GetCurrentPatternAs(UIA_TogglePatternId)
+                .map_err(crate::error)?;
+            let old = p.CurrentToggleState().map_err(crate::error)?;
+            p.Toggle().map_err(crate::error)?;
+            verified = p.CurrentToggleState().is_ok_and(|v| v != old);
+        }
+        "tab" => {
+            let p: IUIAutomationSelectionItemPattern = el
+                .GetCurrentPatternAs(UIA_SelectionItemPatternId)
+                .map_err(crate::error)?;
+            p.Select().map_err(crate::error)?;
+            verified = p.CurrentIsSelected().is_ok_and(|v| v.as_bool());
+        }
+        _ => {
+            let p: IUIAutomationInvokePattern = el
+                .GetCurrentPatternAs(UIA_InvokePatternId)
+                .map_err(crate::error)?;
+            p.Invoke().map_err(crate::error)?;
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    let (root, next) = task_root(&ui, &w, site).map_err(|_| "LEFT_UI")?;
+    let mut after = controls(&ui, &root, next, w.hwnd, r.vision)
+        .map_err(|_| "LEFT_UI")?
+        .0;
+    after.verified = verified;
+    Ok(after)
+}
+unsafe fn task_root(
+    ui: &IUIAutomation,
+    w: &Window,
+    site: Option<&str>,
+) -> Result<(IUIAutomationElement, String), String> {
+    let mut root = ui.ElementFromHandle(w.hwnd).map_err(crate::error)?;
+    let mut scope = format!("{}|{}", w.exe, w.key());
+    if let Some(host) = site {
+        let doc = ui
+            .CreatePropertyCondition(
+                UIA_ControlTypePropertyId,
+                &UIA_DocumentControlTypeId.0.into(),
+            )
+            .map_err(crate::error)?;
+        root = root
+            .FindFirst(TreeScope_Descendants, &doc)
+            .map_err(crate::error)?;
+        let address: IUIAutomationValuePattern = root
+            .GetCurrentPatternAs(UIA_ValuePatternId)
+            .map_err(crate::error)?;
+        let url = url::Url::parse(&address.CurrentValue().map_err(crate::error)?.to_string())
+            .map_err(crate::error)?;
+        if url.scheme() != "https" || url.host_str() != Some(host) || url.port().is_some() {
+            return Err("NO_UI".into());
+        }
+        scope = format!("{}|{}|{}", host, w.key(), url);
+    }
+    Ok((root, scope))
+}
+unsafe fn controls(
+    ui: &IUIAutomation,
+    root: &IUIAutomationElement,
+    scope: String,
+    hwnd: HWND,
+    vision: bool,
+) -> Result<(Screen, Vec<IUIAutomationElement>), String> {
+    let mut items = vec![];
+    let mut controls = vec![];
+    let (words, image, rect) = if vision {
+        crate::vision::capture(hwnd, root.CurrentBoundingRectangle().map_err(crate::error)?)?
+    } else {
+        (vec![], String::new(), Default::default())
+    };
+    let mut visual = String::new();
+    let types = [
+        (UIA_ButtonControlTypeId, "button"),
+        (UIA_EditControlTypeId, "input"),
+        (UIA_HyperlinkControlTypeId, "link"),
+        (UIA_TabItemControlTypeId, "tab"),
+        (UIA_MenuItemControlTypeId, "menu"),
+        (UIA_CheckBoxControlTypeId, "toggle"),
+    ];
+    let mut condition = ui.CreateFalseCondition().map_err(crate::error)?;
+    for (id, _) in types {
+        let c = ui
+            .CreatePropertyCondition(UIA_ControlTypePropertyId, &id.0.into())
+            .map_err(crate::error)?;
+        condition = ui.CreateOrCondition(&condition, &c).map_err(crate::error)?;
+    }
+    let nodes = root
+        .FindAll(TreeScope_Descendants, &condition)
+        .map_err(crate::error)?;
+    for i in 0..nodes.Length().unwrap_or(0).min(900) {
+        let Ok(n) = nodes.GetElement(i) else { continue };
+        if !n.CurrentIsEnabled().unwrap_or_default().as_bool()
+            || n.CurrentIsPassword().unwrap_or(BOOL(1)).as_bool()
+            || n.CurrentIsOffscreen().unwrap_or(BOOL(1)).as_bool()
+        {
+            continue;
+        }
+        let label = n
+            .CurrentName()
+            .unwrap_or_default()
+            .to_string()
+            .trim()
+            .to_owned();
+        if label.is_empty()
+            && vision
+            && n.CurrentControlType().ok() == Some(UIA_ButtonControlTypeId)
+        {
+            let bounds = n.CurrentBoundingRectangle().unwrap_or_default();
+            let text = words
+                .iter()
+                .filter(|w| w.inside(bounds))
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let text = if text.is_empty() {
+                let x =
+                    (bounds.left + bounds.right - 2 * rect.left) * 500 / (rect.right - rect.left);
+                let y =
+                    (bounds.top + bounds.bottom - 2 * rect.top) * 500 / (rect.bottom - rect.top);
+                if !(0..=1000).contains(&x) || !(0..=1000).contains(&y) {
+                    continue;
+                }
+                format!("Icon [{x},{y}]")
+            } else {
+                text
+            };
+            if text.len() <= 120 {
+                controls.push(Control {
+                    role: "visual".into(),
+                    label: text,
+                });
+                items.push(n);
+            }
+            continue;
+        }
+        if label.len() > 240 || label.is_empty() {
+            continue;
+        }
+        let Some((_, role)) = types
+            .iter()
+            .find(|(id, _)| n.CurrentControlType().ok() == Some(*id))
+        else {
+            continue;
+        };
+        controls.push(Control {
+            role: role.to_string(),
+            label,
+        });
+        items.push(n);
+        if items.len() >= 150 {
+            break;
+        }
+    }
+    if let Ok(sc) = ui.CreatePropertyCondition(UIA_IsScrollPatternAvailablePropertyId, &true.into())
+    {
+        let mut options = vec![root.clone()];
+        if let Ok(found) = root.FindAll(TreeScope_Descendants, &sc) {
+            for i in 0..found.Length().unwrap_or(0).min(32) {
+                if let Ok(el) = found.GetElement(i) {
+                    options.push(el)
+                }
+            }
+        }
+        for el in options {
+            if el.CurrentIsOffscreen().unwrap_or(BOOL(1)).as_bool() {
+                continue;
+            }
+            if let Ok(scroll) =
+                el.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)
+            {
+                if scroll
+                    .CurrentVerticallyScrollable()
+                    .unwrap_or_default()
+                    .as_bool()
+                {
+                    for label in ["Scroll down", "Scroll up"] {
+                        items.push(el.clone());
+                        controls.push(Control {
+                            role: "scroll".into(),
+                            label: label.into(),
+                        });
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    if vision {
+        visual = words
+            .iter()
+            .take(200)
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    Ok((
+        Screen {
+            visual,
+            image,
+            scope,
+            controls,
+            verified: false,
+        },
+        items,
+    ))
+}

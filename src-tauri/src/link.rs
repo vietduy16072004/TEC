@@ -167,6 +167,8 @@ impl Space {
             "Duplicate request"
         );
         match op {
+            "vision" => allow("vision")?,
+            "browser" => allow("browser")?,
             "ai" => {
                 allow("ai")?;
             }
@@ -214,7 +216,7 @@ impl Space {
                     ensure!(
                         matches!(
                             field(step, "target")?,
-                            "notepad" | "calculator" | "chrome" | "app" | "web" | "youtube"
+                            "notepad" | "calculator" | "chrome" | "chrome_store" | "chrome_extensions" | "app" | "web" | "youtube" | "site"
                         ) && step["query"].as_str().unwrap_or("").len() <= 1024,
                         "Action not allowed"
                     );
@@ -308,16 +310,20 @@ fn dispatch(s: &Shared, peer: &str, v: &Value, via_vpn: bool) -> Result<Value> {
         }
         st.handle(peer, v)?
     };
-    if v["op"] != "ai" {
+    if v["op"] != "ai" && v["op"] != "vision" && v["op"] != "browser" {
         return Ok(result);
     }
     // Do not hold the SQLite or pairing lock during inference.
-    let answer = crate::ai::local(v)?;
+    let answer = if v["op"]=="browser" {crate::browser::remote(v)?} else if v["op"] == "vision" {
+        crate::ai::phone_vision(s, v)?
+    } else {
+        crate::ai::local(v)?
+    };
     let st = lock(s)?;
     let permissions = st.permissions()?;
     ensure!(
         st.peer()? == peer
-            && permissions.iter().any(|k| k == "ai")
+            && permissions.iter().any(|k| v["op"] == k.as_str())
             && (!via_vpn || permissions.iter().any(|k| k == "vpn")),
         "Access revoked"
     );
@@ -327,7 +333,7 @@ fn rpc(key: &[u8], peer: &str, ips: &[String], mut req: Value) -> Result<(Value,
     req["to"] = json!(peer);
     let (mut w, host) = connect(ips, peer, key)?;
     ensure!(w.peer == peer, "PC identity changed");
-    if req["op"] == "ai" {
+    if req["op"] == "ai" || req["op"] == "vision" || req["op"] == "browser" {
         w.wait_ai()?;
     }
     w.send(&req)?;
@@ -424,7 +430,7 @@ fn client(s: &Shared, mut v: Value) -> Result<Value> {
     ensure!(
         matches!(
             op.as_str(),
-            "send" | "draft" | "pull" | "run" | "unlink" | "ai"
+            "send" | "draft" | "pull" | "run" | "unlink" | "ai" | "vision" | "browser"
         ),
         "Invalid command"
     );
@@ -489,7 +495,7 @@ fn local(s: &Shared, v: Value) -> Result<Value> {
             let name = field(&v, "name")?;
             ensure!(
                 (KINDS.contains(&name) && name != "history")
-                    || matches!(name, "control" | "files" | "ai" | "vpn"),
+                    || matches!(name, "control" | "files" | "ai" | "vpn" | "vision" | "browser"),
                 "Unsupported access"
             );
             let mut list = state.permissions()?;

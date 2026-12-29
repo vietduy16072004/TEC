@@ -101,7 +101,7 @@ export async function execute(text: string, pc: boolean) {
     .split(/\r?\n/)
     .filter((s) => s.trim())
     .map(command);
-  const allowed = ["calculator", "chrome", "notepad", "app", "web", "youtube"];
+  const allowed = ["calculator", "chrome", "chrome_extensions", "chrome_store", "notepad", "app", "web", "youtube", "site"];
   if (
     !steps.length ||
     steps.length > 5 ||
@@ -492,7 +492,10 @@ export function Space({
                       ? {}
                       : {
                           ai: "Local AI on this PC",
+                          vision:
+                            "Allow phone to spend OpenAI budget on Vision",
                           vpn: "Private network (Tailscale)",
+                          browser: "Share active website labels and allow phone navigation",
                           control: "Run apps & searches",
                           files: "Share selected files",
                         }),

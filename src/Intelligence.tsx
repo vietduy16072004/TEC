@@ -120,7 +120,7 @@ export function AISettings() {
             <>
               <p>
                 {tr(
-                  "Local by default. OpenAI receives only the text you approve and TEC’s task instructions. Your key stays on this Windows account.",
+                  "Local by default. OpenAI receives only the text or images you approve and TEC’s task instructions. Your key stays on this Windows account.",
                 )}
               </p>
               <label>

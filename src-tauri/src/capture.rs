@@ -14,6 +14,7 @@ struct Samples {
     peak: f32,
     rate: u32,
     failed: bool,
+    preview_end: Option<usize>,
 }
 struct Session {
     data: Arc<Mutex<Samples>>,
@@ -137,6 +138,14 @@ fn convert(s: &Samples) -> Result<Vec<i16>, String> {
     pcm.resize((pcm.len() + 8000).max(24000), 0);
     Ok(pcm)
 }
+// Reuse only a complete preview with a quiet tail. Any newer sound
+// (including words after a pause) requires a fresh final transcription.
+fn quiet_tail(s:&Samples)->bool {
+    let Some(end)=s.preview_end else{return false};
+    let margin=s.rate as usize/12;
+    !s.failed && end>margin && end<=s.pcm.len() &&
+        s.pcm[end-margin..].iter().all(|x|x.abs()<0.004)
+}
 fn operation(op: &str, device: &str) -> Result<(Value, Option<Vec<i16>>), String> {
     let mut guard = MIC.lock().map_err(crate::error)?;
     match op {
@@ -162,14 +171,18 @@ fn operation(op: &str, device: &str) -> Result<(Value, Option<Vec<i16>>), String
         }
         "preview" => {
             let session = guard.as_ref().ok_or("MIC_ACCESS")?;
-            let samples = session.data.lock().map_err(crate::error)?;
+            let mut samples = session.data.lock().map_err(crate::error)?;
+            samples.preview_end=Some(samples.pcm.len());
             return Ok((json!({}), Some(convert(&samples)?)));
         }
-        "stop" | "cancel" => {
+        "stop" | "finish" | "cancel" => {
             if let Some(session) = guard.take() {
                 let _ = session.quit.send(());
-                if op == "stop" {
+                if op != "cancel" {
                     let samples = session.data.lock().map_err(crate::error)?;
+                    if op=="finish" && quiet_tail(&samples){
+                        return Ok((json!({"reuse":true}),None));
+                    }
                     return Ok((json!({}), Some(convert(&samples)?)));
                 }
             }
@@ -180,11 +193,17 @@ fn operation(op: &str, device: &str) -> Result<(Value, Option<Vec<i16>>), String
 }
 #[tauri::command]
 pub async fn capture(op: String, device: String, lang: String) -> Result<Value, String> {
+    let preview=op=="preview";
     let (v, pcm) = tauri::async_runtime::spawn_blocking(move || operation(&op, &device))
         .await
         .map_err(crate::error)??;
     if let Some(data) = pcm {
-        return Ok(json!({"text":crate::transcribe(data,lang).await?}));
+        let text = if preview {
+            crate::recognize(data, lang, true).await?
+        } else {
+            crate::transcribe(data, lang).await?
+        };
+        return Ok(json!({"text":text}));
     }
     Ok(v)
 }
@@ -200,6 +219,16 @@ mod tests {
         let s = session.data.lock().unwrap();
         println!("Input frames: {}, rate: {}", s.pcm.len(), s.rate);
         assert!(!s.failed && !s.pcm.is_empty());
+    }
+    #[test]
+    fn preview_requires_quiet_tail(){
+        let mut s=Samples{rate:16000,pcm:vec![0.;24000],preview_end:Some(16000),..Default::default()};
+        assert!(quiet_tail(&s));
+        s.pcm[18000]=0.02;
+        assert!(!quiet_tail(&s));
+        s.pcm[18000]=0.;
+        s.pcm[15950]=0.02;
+        assert!(!quiet_tail(&s));
     }
     #[test]
     fn conversion() {

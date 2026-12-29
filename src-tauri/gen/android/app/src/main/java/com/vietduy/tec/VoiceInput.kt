@@ -31,6 +31,7 @@ class InlineSpeech(private val host:MainActivity) {
     private var engine:SpeechRecognizer?=null
     private var phase="idle"
     private var transcript=""
+    private var alternatives=org.json.JSONArray()
     private var lang="vi-VN"
     private var error=""
     private var volume=0.0
@@ -56,13 +57,17 @@ class InlineSpeech(private val host:MainActivity) {
     fun background(){
         if(engine!=null) fail("MIC_PAUSED")
     }
-    fun command(op:String,locale:String):JSObject {
+    private var appHints=false
+    fun command(op:String,locale:String,hints:Boolean):JSObject {
         when(op){
             "start" -> {
                 release()
                 transcript=""
                 error=""
-                lang=locale
+                alternatives=org.json.JSONArray()
+                val system=java.util.Locale.getDefault()
+                lang=if(locale=="en-US" && system.language=="en" && system.country.isNotBlank()) system.toLanguageTag() else locale
+                appHints=hints
                 if(host.checkSelfPermission(RECORD_AUDIO)==PERMISSION_GRANTED) listen()
                 else {
                     phase="permission"
@@ -86,6 +91,7 @@ class InlineSpeech(private val host:MainActivity) {
             put("phase",phase)
             put("level",volume)
             put("text",transcript)
+            if(phase=="done") put("alternatives",alternatives)
             put("error",error)
         }
     }
@@ -107,7 +113,9 @@ class InlineSpeech(private val host:MainActivity) {
                 }
                 override fun onResults(results:Bundle?) {
                     if(engine!==recognizer) return
-                    val value=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+                    val matches=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val value=matches?.firstOrNull()?.trim()
+                    if(lang.startsWith("en")) alternatives=org.json.JSONArray(matches.orEmpty().drop(1).take(4))
                     if(value.isNullOrEmpty()) return fail("MIC_TIMEOUT")
                     transcript=value
                     release()
@@ -130,10 +138,20 @@ class InlineSpeech(private val host:MainActivity) {
                 override fun onEndOfSpeech(){if(engine===recognizer){phase="processing";handler.removeCallbacks(deadline);handler.postDelayed(deadline,8000)}}
                 override fun onEvent(eventType:Int,params:Bundle?){}
             })
-            recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            val speechIntent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true))
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,750L)
+            if(lang.startsWith("en")) speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
+            if(Build.VERSION.SDK_INT>=33) {
+                val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt Communications")
+                val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common
+                val apps=if(!appHints) hints else hints + host.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+                    .map { it.loadLabel(host.packageManager).toString().take(50) }.distinct().take(150)
+                speechIntent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,ArrayList(apps))
+            }
+            recognizer.startListening(speechIntent)
             handler.postDelayed(deadline,60000)
         }catch(e:SecurityException){fail("MIC_DENIED")}catch(e:Exception){fail("MIC_SERVICE")}
     }

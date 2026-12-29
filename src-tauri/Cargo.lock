@@ -4299,7 +4299,7 @@ dependencies = [
 
 [[package]]
 name = "tec"
-version = "1.0.7"
+version = "3.9.8"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -4308,8 +4308,10 @@ dependencies = [
  "ed25519-dalek",
  "if-addrs 0.13.4",
  "mdns-sd",
+ "png",
  "reqwest 0.12.28",
  "reqwest 0.13.5",
+ "ring",
  "rusqlite",
  "semver",
  "serde",

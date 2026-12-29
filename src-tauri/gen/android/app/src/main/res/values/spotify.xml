@@ -1,4 +1,4 @@
 <resources>
-    <string name="spotify_title">TEC • Spotify controls</string>
-    <string name="spotify_description">Only after a command, TEC reads visible Spotify controls and taps matching buttons. Screen contents stay on this phone. Disable this service at any time.</string>
+    <string name="spotify_title">TEC • App and web controls</string>
+    <string name="spotify_description">On request TEC reads accessible labels, activates controls and fills fields in the selected app or website. Labels are processed on this phone. Disable this service at any time.</string>
 </resources>

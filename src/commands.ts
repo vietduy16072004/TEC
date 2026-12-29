@@ -108,7 +108,36 @@ function applicationName(raw: string) {
   };
 }
 
+// Only complete HTTPS hostnames are launchable. Do not guess a domain suffix.
+export function website(raw:string) {
+  const match=raw.trim().match(/^(?:(?:hey tec|tec ơi|tec|please|can you|could you|hãy|vui lòng)[,!]?\s+)?(?:open|go to|visit|browse to|truy cập|vào|mở)(?: cho tôi| giúp tôi)?\s+(?:(?:the website|the site|trang web|website|web|trang)\s+)?(.+?)\s*[.!?…]*$/iu);
+  if(!match)return;
+  const host=match[1].toLowerCase().replace(/^https:\/\//,"").replace(/\/$/,"")
+    .replace(/\s+(?:dot|chấm)\s+|\s*\.\s*/gu,".");
+  if(host.length>253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
+    || /\.(?:exe|cmd|bat|lnk|vbs|apk|msi|sh|ps|dll|zip|scr)$/i.test(host))return;
+  return host;
+}
+
+// Only discard acknowledgements preceding a command, never a negation or dictated prose.
+export function commandLine(raw:string) {
+  return raw.trim().replace(/^(?:(?:ok(?:ay)?|ô kê|ừm?|uh|um|alright|hey tec|tec ơi|please|làm ơn|vui lòng)[\s,.!?…:]+)+(?=(?:open|launch|start|close|exit|quit|go to|visit|search|find|play|pause|stop|next|mở|bật|tắt|đóng|thoát|truy cập|tìm|phát|dừng|chuyển|trên|trong|nhấn|click|select|scroll|cuộn)\s)/iu,"");
+}
+
 export function command(raw: string) {
+  raw=commandLine(raw);
+  const chromeRequest=raw.toLowerCase().replace(/[.!?]+$/,"").replace(/\s+/g," ");
+  if(/^(?:add|install|thêm|cài|cài đặt) (?:an? |the )?(?:chrome )?(?:extensions?|tiện ích(?: mở rộng)?)(?: (?:on |to |trên |vào |cho )?(?:google )?chrome)?$|^(?:open|mở) chrome web store$/u.test(chromeRequest))
+    return {target:"chrome_store",name:"Chrome Web Store"};
+  if(/^(?:open|manage|mở|quản lý) (?:chrome )?(?:extensions?|tiện ích(?: mở rộng)?)(?: (?:on |trên |của )?(?:google )?chrome)?$/u.test(chromeRequest))
+    return {target:"chrome_extensions",name:"Chrome Extensions"};
+  const shortcut=applicationName(raw);
+  if(shortcut && !shortcut.closing && /^a[.\s]*b$/i.test(shortcut.label)){
+    const name="Apexbolt Communications";
+    return {target:"app",name,query:name};
+  }
+  const host=website(raw);
+  if(host)return {target:"site",name:host,query:"https://"+host};
   const text = raw.trim().replace(/^(?:hey )?tec[,! ]+/i, "");
   const key = text.replace(/[.!?]+$/, "").toLowerCase();
   const music = text
@@ -149,12 +178,12 @@ export function command(raw: string) {
   )
     return { target: "next", query: "" };
   if (
-    /^(?:lui(?: lai)?(?: mot)? bai|lui lai bai truoc|quay lai bai(?: truoc| vua phat)?|bai truoc(?: do)?|ve bai truoc|previous(?: song| track)?|go back one track)$/u.test(
+    /^(?:lui(?: lai)?(?: mot)? bai|lui lai bai truoc|quay lai bai(?: truoc| vua phat)?|bai truoc(?: do)?|ve bai truoc|prev(?:ious)?(?: song| track)?|go back one track)$/u.test(
       phrase,
     )
   )
     return { target: "previous", query: "" };
-  const app = applicationName(raw);
+  const app = shortcut;
   if (app?.label) {
     const name = app.label;
     if (app.closing) {
@@ -196,6 +225,8 @@ export function command(raw: string) {
   }
   if (/^(what time is it|time|mấy giờ rồi|bây giờ là mấy giờ)$/.test(key))
     return { target: "time" };
+  const lookup=text.match(/^(?:(?:please|can you|could you|hãy|làm ơn)\s+)?(?:look up|search the internet for|search for|tìm giúp tôi|tìm cho tôi|tra cứu|tìm trên mạng)\s+(.+)$/iu);
+  if(lookup)return {target:"web",query:lookup[1]};
   const search = text.match(
     /^(?:search youtube for|youtube|tìm trên youtube|tìm youtube)[:, ]+(.+)/is,
   );

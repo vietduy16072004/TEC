@@ -28,21 +28,21 @@ class SpotifyControls : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun finish(error: String? = null, already: Boolean = false) {
+    private fun finish(error: String? = null, already: Boolean = false, selector:String="") {
         val call = active ?: return
         active = null
         handler.removeCallbacksAndMessages(null)
         if (error != null) call.reject(error)
-        else call.resolve(JSObject().apply { put("already", already) })
+        else call.resolve(JSObject().apply { put("already", already);put("selector",selector) })
     }
 
-    private fun nodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+    private fun nodes(root: AccessibilityNodeInfo, pkg:String=APP): List<AccessibilityNodeInfo> {
         val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
         val result = mutableListOf<AccessibilityNodeInfo>()
         queue.add(root)
         while (queue.isNotEmpty() && result.size < 500) {
             val node = queue.removeFirst()
-            if (node.packageName?.toString() != APP) continue
+            if (node.packageName?.toString() != pkg) continue
             result.add(node)
             for (i in 0 until node.childCount.coerceAtMost(128)) node.getChild(i)?.let { queue.add(it) }
         }
@@ -52,15 +52,153 @@ class SpotifyControls : AccessibilityService() {
     private fun AccessibilityNodeInfo.id() = viewIdResourceName?.substringAfterLast('/') ?: ""
     private fun AccessibilityNodeInfo.labels() = listOfNotNull(contentDescription, text)
         .map { it.toString().lowercase(Locale.ROOT).trim() }.filter { it.isNotBlank() }
-    private fun AccessibilityNodeInfo.clickable(): AccessibilityNodeInfo? {
+    private fun AccessibilityNodeInfo.clickable(pkg:String=APP): AccessibilityNodeInfo? {
         var node: AccessibilityNodeInfo? = this
         repeat(4) {
             val n = node ?: return null
-            if (!n.isVisibleToUser || !n.isEnabled || n.packageName?.toString() != APP) return null
+            if (!n.isVisibleToUser || !n.isEnabled || n.packageName?.toString() != pkg) return null
             if (n.isClickable) return n
             node = n.parent
         }
         return null
+    }
+
+    fun interact(call:Invoke,pkg:String,request:org.json.JSONObject,launch:()->Unit,back:()->Unit){
+        if(active!=null)return call.reject("SPOTIFY_BUSY")
+        active=call
+        val task=UiTask(pkg,request)
+        val deadline=SystemClock.elapsedRealtime()+5500
+        var dispatched=false
+        val vision=request.optBoolean("vision")
+        var pendingWords:Frame?=null
+        var window=-1
+        fun abort(){
+            if(active!==call)return
+            finish(if(dispatched)"LEFT_UI" else "OCR_UNAVAILABLE")
+            runCatching{back()}
+        }
+        if(vision)handler.postDelayed({abort()},18000)
+        fun tick(){
+            if(active!==call)return
+            try{
+                val root=rootInActiveWindow
+                if(root?.packageName?.toString()!=pkg){
+                    if(!dispatched && SystemClock.elapsedRealtime()<deadline){
+                        handler.postDelayed({tick()},250)
+                        return
+                    }
+                    finish(if(dispatched)"LEFT_UI" else "NO_UI")
+                }else{
+                    val perform=!dispatched && !request.isNull("pick")
+                    if(vision && pendingWords==null){
+                        if(android.os.Build.VERSION.SDK_INT<34)return abort()
+                        window=root.windowId
+                        val bounds=android.graphics.Rect()
+                        root.window?.getBoundsInScreen(bounds)
+                        task.inspect(root,false)
+                        readWindow(window,bounds){words->
+                            if(active===call){
+                                if(words==null)abort()
+                                else {pendingWords=words;tick()}
+                            }
+                        }
+                        return
+                    }
+                    if(vision && window!=root.windowId)return abort()
+                    val result=task.inspect(root,perform,pendingWords)
+                    pendingWords=null
+                    if(perform){
+                        dispatched=true
+                        handler.postDelayed({tick()},700)
+                        return
+                    }
+                    active=null
+                    handler.removeCallbacksAndMessages(null)
+                    call.resolve(result)
+                }
+            }catch(_:StaleControls){finish("BEFORE_STALE")}catch(_:Exception){finish(if(dispatched)"LEFT_UI" else "STALE_UI")}
+            runCatching{back()}
+        }
+        try{launch();handler.postDelayed({tick()},750)}catch(_:Exception){finish("NO_UI")}
+    }
+
+    fun media(call:Invoke,pkg:String,launch:()->Unit){
+        if(active!=null) return call.reject("SPOTIFY_BUSY")
+        val args=call.getArgs()
+        val op=args.optString("action")
+        val hint=args.optString("hint")
+        val query=args.optString("query").lowercase(Locale.ROOT).trim()
+        val choices=when(op){
+            "play" -> listOf("play","phát","resume","tiếp tục")
+            "pause" -> listOf("pause","tạm dừng")
+            "next" -> listOf("next video","next track","video tiếp theo","bài tiếp theo","tiếp theo","next")
+            "previous" -> listOf("previous video","previous track","video trước","bài trước","trước","previous")
+            "forward" -> listOf("skip forward 5 seconds","forward 5 seconds","tua tới 5 giây")
+            "back" -> listOf("rewind 5 seconds","skip back 5 seconds","tua lùi 5 giây")
+            "video" -> listOf("video:title")
+            else -> return call.reject("MEDIA_MISSING")
+        }
+        active=call
+        val deadline=SystemClock.elapsedRealtime()+8500
+        var entered=false
+        var revealed=false
+        fun tick(){
+            if(active!==call)return
+            if(SystemClock.elapsedRealtime()>deadline)return finish("MEDIA_MISSING")
+            fun later(){handler.postDelayed({tick()},400)}
+            try{
+                val root=rootInActiveWindow
+                if(root?.packageName?.toString()!=pkg){
+                    if(entered)return finish("MEDIA_MISSING")
+                    return later()
+                }
+                entered=true
+                val visible by lazy { nodes(root,pkg).filter{!it.isPassword && it.isEnabled} }
+                fun click(n:AccessibilityNodeInfo)=n.refresh() && n.packageName?.toString()==pkg &&
+                    n.isEnabled && n.isVisibleToUser && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                val yt=pkg=="com.google.android.youtube"
+                fun match(keys:List<String>, candidates:List<AccessibilityNodeInfo>)=candidates.mapNotNull{n->
+                    if (!n.isVisibleToUser || !n.isEnabled || n.isPassword || n.packageName?.toString()!=pkg) return@mapNotNull null
+                    val label=if(op=="video"){
+                        if(!yt || n.className?.toString()?.contains("EditText")==true ||
+                            n.labels().none{it.contains(query) && (it.contains("views")||it.contains("lượt xem")||n.id()=="title")})return@mapNotNull null
+                        "video:title"
+                    }else n.labels().firstOrNull{it in keys}?:return@mapNotNull null
+                    if(!yt && label in listOf("next","previous","tiếp theo","trước") &&
+                        !n.id().contains(Regex("player|media|track|exo_")))return@mapNotNull null
+                    n.clickable(pkg)?.let{it to label}
+                }.distinctBy{it.first}
+                val cached=if(hint in choices){
+                    val targets=if(op=="video") root.findAccessibilityNodeInfosByText(query) else root.findAccessibilityNodeInfosByText(hint)
+                    match(listOf(hint),targets)
+                }else emptyList()
+                val hits=cached.ifEmpty{match(choices,visible)}
+                if(hits.size>1)return finish("MEDIA_AMBIGUOUS")
+                hits.singleOrNull()?.let{(node,label)->
+                    if(click(node))return finish(selector=label)
+                    return finish("MEDIA_MISSING")
+                }
+                if(yt && op in listOf("forward","back")){
+                    val seek=visible.singleOrNull{it.className?.toString()=="android.widget.SeekBar" &&
+                        it.rangeInfo!=null && it.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)}
+                    if(seek!=null){
+                        val range=seek.rangeInfo
+                        val times=Regex("""(?<![0-9])(?:[0-9]+:)?[0-9]+:[0-5][0-9]""").findAll(seek.labels().joinToString(" ")).map{m->m.value.split(":").fold(0){s,v->60*s+v.toInt()}}.toList()
+                        if(times.size>=2 && times[1]>0 && range.max>range.min && seek.refresh() && seek.packageName?.toString()==pkg){
+                            val step=(range.max-range.min)*5/times[1]
+                            val params=android.os.Bundle().apply{putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,(range.current+if(op=="back")-step else step).coerceIn(range.min,range.max))}
+                            if(seek.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,params))return finish(selector="seek:duration")
+                        }
+                    }
+                }
+                if(yt && op!="video" && !revealed){
+                    val overlay=visible.singleOrNull{it.id()=="player_view" && it.isClickable}
+                    if(overlay!=null) revealed=click(overlay)
+                }
+                later()
+            }catch(_:Exception){finish("MEDIA_MISSING")}
+        }
+        try{launch();handler.postDelayed({tick()},550)}catch(_:Exception){finish("MEDIA_MISSING")}
     }
 
     fun request(action: String, title: String, call: Invoke, launch: () -> Unit) {
