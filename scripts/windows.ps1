@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 Set-Location "$PSScriptRoot/.."
 $target="src-tauri/target"
-if (!(Test-Path "$target/voice/base.bin") -or !(Test-Path "$target/voice/whisper-cli.exe")) {
+if (!(Test-Path "$target/voice/small.bin") -or !(Test-Path "$target/voice/vad.bin") -or !(Test-Path "$target/voice/base.bin") -or !(Test-Path "$target/voice/whisper-cli.exe")) {
  & "$PSScriptRoot/voice.ps1"
 }
 npm.cmd run build

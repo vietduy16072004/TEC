@@ -1,6 +1,6 @@
 [package]
 name = "tec"
-version = "1.0.7"
+version = "3.9.8"
 edition = "2021"
 
 [lib]
@@ -30,12 +30,14 @@ serde_json = "1"
 unicode-normalization="0.1"
 mdns-sd = "0.17"
 [target.'cfg(windows)'.dependencies]
+ring = "0.17"
+png="0.18"
 cpal="0.15"
 tauri-plugin-single-instance = "2"
 windows-sys = { version="0.61", features= ["Win32_Security_Cryptography", "Win32_Foundation"] }
 reqwest = { version="0.13", default-features=false, features= ["blocking", "json", "native-tls"] }
 winreg = "0.55"
-windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "ApplicationModel", "Win32_Storage_Packaging_Appx", "Win32_Foundation"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "ApplicationModel", "Win32_Storage_Packaging_Appx", "Win32_Foundation"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 reqwest = {version="0.12",default-features=false,features= ["blocking", "json", "rustls-tls"] }

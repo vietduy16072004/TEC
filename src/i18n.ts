@@ -157,8 +157,8 @@ const vi: Record<string, string> = {
     "Đặt thư mục ai của gói TEC AI cạnh tệp TEC.exe.",
   "Local only": "Chỉ trên máy",
   Hybrid: "Kết hợp",
-  "Local by default. OpenAI receives only the text you approve and TEC’s task instructions. Your key stays on this Windows account.":
-    "Mặc định dùng AI trên máy. OpenAI chỉ nhận văn bản bạn duyệt và hướng dẫn tác vụ từ TEC. Khóa được lưu trong tài khoản Windows này.",
+  "Local by default. OpenAI receives only the text or images you approve and TEC’s task instructions. Your key stays on this Windows account.":
+    "Mặc định dùng AI trên máy. OpenAI chỉ nhận văn bản hoặc ảnh bạn duyệt và hướng dẫn tác vụ từ TEC. Khóa được lưu trong tài khoản Windows này.",
   "OpenAI API key": "Khóa API OpenAI",
   "Saved · enter a replacement": "Đã lưu · nhập khóa thay thế",
   "Monthly limit in USD": "Giới hạn hằng tháng (USD)",
@@ -382,8 +382,10 @@ const vi: Record<string, string> = {
   "Phone permissions": "Quyền điện thoại",
   "Enable a collection on both devices to share its existing records, revisions and future changes. Local copies remain after disconnecting.":
     "Bật nhóm dữ liệu trên cả hai thiết bị để chia sẻ các mục hiện có, lịch sử chỉnh sửa và thay đổi sau này. Khi ngắt kết nối, dữ liệu trên máy vẫn được giữ lại.",
+  "Allow phone to spend OpenAI budget on Vision":"Cho phép điện thoại dùng ngân sách OpenAI để phân tích ảnh",
   "Local AI on this PC": "AI trên máy tính này",
   "Private network (Tailscale)": "Mạng riêng (Tailscale)",
+  "Share active website labels and allow phone navigation": "Chia sẻ nhãn trên trang web đang mở và cho phép điện thoại điều hướng",
   "Run apps & searches": "Mở ứng dụng và tìm kiếm",
   "Share selected files": "Chia sẻ tệp đã chọn",
   "Waiting for PC permission": "Đang chờ máy tính cấp quyền",

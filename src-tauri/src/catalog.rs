@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 pub struct App {
     pub name: String,
     pub id: String,
@@ -47,6 +47,17 @@ pub fn resolve(list: &[App], name: &str) -> Result<String, String> {
         return Err("APP_MISSING".into());
     };
     if matches.iter().any(|(n, a)| n == score && a.id != first.id) {
+        // Prefer a single packaged app over duplicate www.* web shortcuts.
+        // Keep ambiguity errors for two native apps or partial name matches.
+        #[cfg(windows)]
+        if *score == 4 {
+            let mut native = matches.iter().filter(|(n,a)| n==score && !a.id.starts_with("www."));
+            if let Some((_,app)) = native.next() {
+                if app.id.contains('!') && native.next().is_none() {
+                    return Ok(app.id.clone());
+                }
+            }
+        }
         return Err(format!(
             "APP_MULTIPLE:{}",
             matches
@@ -62,6 +73,18 @@ pub fn resolve(list: &[App], name: &str) -> Result<String, String> {
 }
 #[cfg(windows)]
 fn windows_list() -> Result<Vec<App>, String> {
+    windows_catalog(false)
+}
+#[cfg(windows)]
+fn windows_catalog(refresh:bool) -> Result<Vec<App>, String> {
+    use std::{sync::Mutex,time::Instant};
+    static CACHE: Mutex<Option<(Instant,Vec<App>)>>=Mutex::new(None);
+    let mut cache=CACHE.lock().map_err(crate::error)?;
+    if !refresh {
+        if let Some((time,apps))=cache.as_ref(){
+            if time.elapsed().as_secs()<20 {return Ok(apps.clone())}
+        }
+    }
     use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
     let exe = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing system folder")?)
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");
@@ -71,12 +94,17 @@ fn windows_list() -> Result<Vec<App>, String> {
     if !result.status.success() {
         return Err("APP_CATALOG".into());
     }
-    serde_json::from_slice(&result.stdout).map_err(|_| "APP_CATALOG".to_string())
+    let apps: Vec<App> = serde_json::from_slice(&result.stdout).map_err(|_| "APP_CATALOG".to_string())?;
+    *cache=Some((Instant::now(),apps.clone()));
+    Ok(apps)
 }
 #[cfg(windows)]
 pub fn open(name: &str) -> Result<(), String> {
     use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
-    let id = resolve(&windows_list()?, name)?;
+    let id = match resolve(&windows_list()?,name){
+        Err(e) if e=="APP_MISSING"=>resolve(&windows_catalog(true)?,name)?,
+        result=>result?,
+    };
     let exe = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing system folder")?)
         .join("explorer.exe");
     Command::new(exe)
@@ -151,13 +179,156 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn packaged_app_over_web_shortcut() {
+        let mut apps=vec![
+            App{name:"Example".into(),id:"www.example.com_xyz!App".into()},
+            App{name:"Example".into(),id:"Publisher.Example_xyz!App".into()},
+        ];
+        assert_eq!(resolve(&apps,"Example").unwrap(),"Publisher.Example_xyz!App");
+        apps.push(App{name:"Example".into(),id:"Other.Example_xyz!App".into()});
+        assert!(resolve(&apps,"Example").is_err());
+    }
+    #[cfg(windows)]
+    #[test]
     fn os_catalog() {
         let apps = windows_list().unwrap();
         assert!(!apps.is_empty());
+        for name in ["Google Chrome","Zalo","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt Communications"] {
+            println!("{name}: {}", resolve(&apps,name).is_ok());
+        }
         println!(
             "{} registered applications, Spotify found: {}",
             apps.len(),
             resolve(&apps, "Spotify").is_ok()
         );
     }
+}
+
+#[tauri::command]
+pub async fn app_icons(
+    app: tauri::AppHandle,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    #[cfg(windows)]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(|| Ok(shell_icons(windows_list()?)))
+            .await
+            .map_err(crate::error)?
+    }
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let handle = app.state::<tauri::plugin::PluginHandle<tauri::Wry>>();
+        let result = handle
+            .run_mobile_plugin_async::<serde_json::Value>("appIcons", serde_json::json!({}))
+            .await
+            .map_err(crate::error)?;
+        serde_json::from_value(result["icons"].clone()).map_err(crate::error)
+    }
+}
+
+#[cfg(windows)]
+fn shell_icons(apps: Vec<App>) -> std::collections::HashMap<String, String> {
+    use windows::Win32::System::Com::*;
+    let mut icons = std::collections::HashMap::new();
+    unsafe {
+        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
+            return icons;
+        }
+        for app in apps {
+            if let Some(icon) = shell_icon(&app.id) {
+                icons.insert(app.name, icon);
+            }
+        }
+        CoUninitialize();
+    }
+    icons
+}
+
+#[cfg(windows)]
+fn shell_icon(id: &str) -> Option<String> {
+    use base64::Engine;
+    use windows::{
+        core::HSTRING,
+        Win32::{Foundation::SIZE, Graphics::Gdi::*, UI::Shell::*},
+    };
+    let (w, h, mut pixels) = unsafe {
+        let path = HSTRING::from(format!(r"shell:AppsFolder\{id}"));
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&path, None).ok()?;
+        let bmp = item
+            .GetImage(SIZE { cx: 64, cy: 64 }, SIIGBF_ICONONLY)
+            .ok()?;
+        let mut obj = BITMAP::default();
+        GetObjectW(
+            bmp.into(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some((&mut obj as *mut BITMAP).cast()),
+        );
+        let (w, h) = (obj.bmWidth, obj.bmHeight);
+        if !(1..=256).contains(&w) || !(1..=256).contains(&h) {
+            let _ = DeleteObject(bmp.into());
+            return None;
+        }
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        };
+        let mut data = vec![0u8; (w * h * 4) as usize];
+        let dc = GetDC(None);
+        let lines = GetDIBits(
+            dc,
+            bmp,
+            0,
+            h as u32,
+            Some(data.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        ReleaseDC(None, dc);
+        let _ = DeleteObject(bmp.into());
+        if lines != h {
+            return None;
+        }
+        (w as u32, h as u32, data)
+    };
+    if pixels.chunks_exact(4).all(|p| p[3] == 0) {
+        return None;
+    }
+    for p in pixels.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        let a = p[3] as u32;
+        if a > 0 && a < 255 {
+            for c in &mut p[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::Fast);
+    enc.write_header().ok()?.write_image_data(&pixels).ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(out))
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires interactive Windows shell"]
+fn catalog_icons() {
+    let apps = windows_list().unwrap();
+    let icons = shell_icons(apps.clone());
+    println!("{} / {} icons", icons.len(), apps.len());
+    for app in apps {
+        if !icons.contains_key(&app.name) {
+            println!("Missing {}", app.name);
+        }
+    }
+    assert!(!icons.is_empty());
+    assert!(icons.values().all(|png| png.starts_with("iVBORw0KGgo")));
 }

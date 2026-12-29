@@ -1,18 +1,24 @@
+mod agent;
 #[cfg(windows)]
 mod ai;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(windows)]
-mod capture;
+mod browser;
 #[cfg(windows)]
-mod desktop;
+mod capture;
 mod catalog;
 mod cloud;
+#[cfg(windows)]
+mod desktop;
 mod lan;
 mod link;
+mod skills;
 #[cfg(windows)]
 mod startup;
 mod store;
+#[cfg(windows)]
+mod vision;
 mod wire;
 use rusqlite::Connection;
 use std::sync::Mutex;
@@ -39,6 +45,13 @@ fn launch(target: &str, query: &str) -> Result<(), String> {
     );
     match target {
         "app" => return catalog::open(query),
+        "site" => {
+            let url = url::Url::parse(query).map_err(error)?;
+            if format!("https://{}", url.host_str().ok_or("Invalid website")?) != query {
+                return Err("Invalid website".into());
+            }
+            cmd.arg(url.as_str());
+        }
         "web" | "youtube" => {
             let (base, param) = if target == "web" {
                 ("https://www.google.com/search", "q")
@@ -52,7 +65,7 @@ fn launch(target: &str, query: &str) -> Result<(), String> {
         "startup" => {
             cmd.arg("ms-settings:startupapps");
         }
-        "chrome" => {
+        "chrome" | "chrome_store" | "chrome_extensions" => {
             let paths = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
             let chrome = paths
                 .iter()
@@ -62,6 +75,11 @@ fn launch(target: &str, query: &str) -> Result<(), String> {
                 .find(|p| p.is_file())
                 .ok_or("Chrome is not installed.")?;
             cmd = Command::new(chrome);
+            if target == "chrome_extensions" {
+                cmd.arg("chrome://extensions/");
+            } else if target == "chrome_store" {
+                cmd.arg("https://chromewebstore.google.com/category/extensions");
+            }
         }
         "notepad" | "calculator" => {
             cmd = Command::new(
@@ -116,6 +134,10 @@ fn voice_dir() -> Result<PathBuf, String> {
 #[cfg(windows)]
 #[tauri::command]
 async fn transcribe(audio: Vec<i16>, lang: String) -> Result<String, String> {
+    recognize(audio,lang,false).await
+}
+#[cfg(windows)]
+async fn recognize(audio:Vec<i16>,lang:String,preview:bool)->Result<String,String>{
     if !matches!(lang.as_str(), "en" | "vi") || audio.len() > 16000 * 61 || audio.len() < 4000 {
         return Err("Record between 1 and 60 seconds of speech.".into());
     }
@@ -131,10 +153,25 @@ async fn transcribe(audio: Vec<i16>, lang: String) -> Result<String, String> {
  data[40..44].copy_from_slice(&size.to_le_bytes());
  data.extend(audio.iter().flat_map(|sample|sample.to_le_bytes()));
  std::fs::write(&wav,data).map_err(error)?;
- let out=Command::new(exe).current_dir(dir).args(["-m","base.bin","-l",&lang,"-nt","-np","-f"]).arg(wav).creation_flags(0x08000000).output().map_err(error)?;
+ let model=if !preview && dir.join("small.bin").exists() {"small.bin"} else {"base.bin"};
+ let mut cmd=Command::new(exe);
+ cmd.current_dir(&dir).args(["-m",model,"-l",&lang,"-nt","-np","-sns","-nf","-nth","0.45"]);
+ // Whisper encodes 50 positions per second. Retain a margin for padding,
+ // with the full context and normal decoder for longer dictation.
+ if audio.len() <= 16000*9 {
+    let context=(audio.len().div_ceil(320)+80).max(256);
+    cmd.args(["-ac",&context.to_string(),"-bs","1","-bo","1"]);
+ }
+ if dir.join("vad.bin").exists() {
+    cmd.args(["--vad","-vm","vad.bin","-vt","0.38","-vspd","140","-vp","180"]);
+ }
+ if audio.len() < 16000*9 {
+    cmd.args(["--prompt",if lang=="vi" {"Tên ứng dụng: Spotify, YouTube, Chrome, Zalo, Facebook, Messenger, TEC, LinkedIn, TikTok, File Explorer, Excel, Word, Apexbolt Communications."} else {"Commands: Open, launch, close, search. App names: Spotify, YouTube, Chrome, Zalo, Facebook, Messenger, TEC, LinkedIn, TikTok, File Explorer, Excel, Word, Apexbolt Communications."}]);
+ }
+ let out=cmd.arg("-f").arg(wav).creation_flags(0x08000000).output().map_err(error)?;
  if !out.status.success(){return Err("Speech recognition failed.".into())}
  let text=String::from_utf8_lossy(&out.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
- if text.is_empty(){return Err("No speech detected.".into())}
+ if text.is_empty() || text.starts_with("Tên ứng dụng:") || text.starts_with("App names:") || text.starts_with("Commands:"){return Err("MIC_TIMEOUT".into())}
  Ok(text)
  }).await.map_err(error)?
 }
@@ -144,11 +181,18 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            skills::media,
+            skills::library,
+            skills::workflow,
+            agent::interact,
+            browser::browser_session,
+            browser::browser_manage,
             startup::startup,
             ai::assistant,
             launch_local,
             desktop::desktop_action,
             catalog::installed,
+            catalog::app_icons,
             capture::microphones,
             capture::capture,
             records,
@@ -174,11 +218,16 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            skills::media,
+            skills::library,
+            skills::workflow,
+            agent::interact,
             records,
             link::space,
             cloud::cloud,
             android::phone,
             catalog::installed,
+            catalog::app_icons,
             android::launch,
             android::speak
         ]);
@@ -189,6 +238,8 @@ pub fn run() {
                 dir.push("Sandbox");
             }
             std::fs::create_dir_all(&dir)?;
+            #[cfg(windows)]
+            browser::start(dir.join("browser.dpapi"));
             let db = Connection::open(dir.join("tec.sqlite"))?;
             store::init(&db).map_err(std::io::Error::other)?;
             #[cfg(windows)]
@@ -210,6 +261,7 @@ pub fn run() {
             if option_env!("TEC_PRODUCTION_URL").is_none() {
                 lan::host::init(&shared, &dir);
             }
+            app.manage(skills::Library(Mutex::new(dir.join("AppLibrary"))));
             app.manage(shared);
             Ok(())
         })

@@ -24,7 +24,7 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
         host.runOnUiThread {
             try {
                 if(op=="start")tts?.stop()
-                call.resolve((host as MainActivity).speech.command(op,language(call)))
+                call.resolve((host as MainActivity).speech.command(op,language(call),call.getArgs().optBoolean("appHints")))
             } catch(e:Exception){ call.reject("MIC_SERVICE") }
         }
     }
@@ -76,6 +76,39 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
         }
     }
 
+    @Command
+    fun interact(call:Invoke){
+        val args=call.getArgs()
+        val request=args.getJSONObject("request")
+        val site=request.getString("name").startsWith("https://")
+        val item=launchers().singleOrNull{if(site)it.activityInfo.packageName=="com.android.chrome" else component(it).flattenToString()==args.optString("id")}
+            ?:return call.reject("APP_MISSING")
+        host.runOnUiThread{
+            val service=SpotifyControls.connected ?: return@runOnUiThread call.reject("MEDIA_ACCESS")
+            service.interact(call,item.activityInfo.packageName,request,{
+                host.startActivity(Intent.makeMainActivity(component(item)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },{
+                host.startActivity(Intent(host,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            })
+        }
+    }
+
+    @Command
+    fun media(call:Invoke){
+        val args=call.getArgs()
+        val item=launchers().singleOrNull{component(it).flattenToString()==args.optString("id")}
+            ?:return call.reject("APP_MISSING")
+        val pkg=item.activityInfo.packageName
+        val video=args.optString("action")=="video"
+        if(video && pkg!="com.google.android.youtube") return call.reject("APP_MISSING")
+        val intent=if(video) Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/results?search_query="+Uri.encode(args.optString("query")))).setPackage(pkg)
+                   else Intent.makeMainActivity(component(item))
+        host.runOnUiThread{
+            val service=SpotifyControls.connected ?: return@runOnUiThread call.reject("MEDIA_ACCESS")
+            service.media(call,pkg){host.startActivity(intent)}
+        }
+    }
+
     private fun launchers()=host.packageManager.queryIntentActivities(
         Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0
     ).filter{it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName!=host.packageName}
@@ -93,6 +126,36 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
     }
 
     @Command
+    fun appIcons(call: Invoke) {
+        kotlin.concurrent.thread(name = "TEC launcher icons") {
+            try {
+                val icons = org.json.JSONObject()
+                val pm = host.packageManager
+                for (info in launchers().distinctBy { component(it) }) {
+                    runCatching {
+                        val icon = info.loadIcon(pm)
+                        val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                        try {
+                            icon.setBounds(0, 0, 64, 64)
+                            icon.draw(android.graphics.Canvas(bitmap))
+                            val bytes = java.io.ByteArrayOutputStream()
+                            if (bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)) {
+                                icons.put(info.loadLabel(pm).toString(),
+                                    android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP))
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+                call.resolve(JSObject().apply { put("icons", icons) })
+            } catch (e: Exception) {
+                call.reject("Unable to load application icons.", e)
+            }
+        }
+    }
+
+    @Command
     fun launch(call: Invoke) {
         val args = call.getArgs()
         val query = Uri.encode(args.optString("query"))
@@ -101,6 +164,11 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                 val match=launchers().find{component(it).flattenToString()==args.optString("query")}
                     ?: return call.reject("APP_MISSING")
                 Intent.makeMainActivity(component(match))
+            }
+            "site" -> {
+                val site=Uri.parse(args.optString("query"))
+                if(site.host==null||site.toString()!="https://"+site.host)return call.reject("Invalid website")
+                Intent(Intent.ACTION_VIEW,site)
             }
             "chrome" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/")).setPackage("com.android.chrome")
             "web" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + query))

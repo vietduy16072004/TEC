@@ -230,7 +230,22 @@ fn cloud(
     let (instructions, text) = prompt(v)?;
     ensure!(v["approved"] == true, "Review this request before sending.");
     let start = Instant::now();
-    let hold = cost((instructions.len() + text.len() + 256) as u64, OUTPUT);
+    let image = v["image"].as_str();
+    if let Some(url) = image {
+        ensure!(url.len() <= 3_200_000, "Image exceeds size limit");
+        let encoded = url
+            .strip_prefix("data:image/jpeg;base64,")
+            .context("JPEG preview required")?;
+        let bytes = STANDARD.decode(encoded)?;
+        ensure!(
+            bytes.starts_with(&[255, 216, 255]) && bytes.ends_with(&[255, 217]),
+            "Invalid preview"
+        );
+    }
+    let hold = cost(
+        (instructions.len() + text.len() + 256) as u64 + if image.is_some() { 4096 } else { 0 },
+        OUTPUT,
+    );
     let (key, period) = {
         let st = s
             .lock()
@@ -253,7 +268,12 @@ fn cloud(
         set(db, &period, &(used + hold).to_string())?;
         (key, period)
     };
-    let body = json!({"model":MODEL,"instructions":instructions,"input":text,"max_output_tokens":OUTPUT,"store":false});
+    let input = if let Some(url) = image {
+        json!([{"role":"user","content":[{"type":"input_text","text":text},{"type":"input_image","image_url":url,"detail":"high"}]}])
+    } else {
+        json!(text)
+    };
+    let body = json!({"model":MODEL,"instructions":instructions,"input":input,"max_output_tokens":OUTPUT,"store":false});
     // Leave the reservation in place when a connection drops after submission.
     let (status, data) = send(&key, &body)?;
     let billed = match (
@@ -295,6 +315,13 @@ fn cloud(
     Ok(
         json!({"text":answer,"provider":MODEL,"ms":start.elapsed().as_millis(),"cost":billed,"usage":data["usage"],"truncated":data["status"]=="incomplete"}),
     )
+}
+pub fn phone_vision(s: &Shared, v: &Value) -> Result<Value> {
+    ensure!(
+        v["image"].is_string() && v["task"] == "ask" && v["approved"] == true,
+        "Image approval required"
+    );
+    cloud(s, v, request)
 }
 fn run(s: &Shared, v: Value) -> Result<Value> {
     match v["op"].as_str() {
@@ -346,6 +373,16 @@ mod tests {
         v["approved"] = json!(false);
         assert!(cloud(&s, &v, never).is_err());
         v["approved"] = json!(true);
+        let mut photo = json!({"task":"ask","text":"help","approved":false,"image":"data:image/jpeg;base64,/9j/2Q=="});
+        assert!(cloud(&s, &photo, never).is_err());
+        photo["approved"] = json!(true);
+        let _ = cloud(&s, &photo, |_, body| {
+            assert_eq!(body["input"][0]["content"][1]["type"], "input_image");
+            assert_eq!(body["store"], false);
+            Ok((401, Value::Null))
+        });
+        photo["image"] = json!("https://example.org/not-local");
+        assert!(cloud(&s, &photo, never).is_err());
         let bad = cloud(&s, &v, |_, _| Ok((401, json!({"error":key})))).unwrap_err();
         assert!(!bad.to_string().contains(key));
         assert_eq!(run(&s, json!({"op":"status"}))?["spent"], 0);

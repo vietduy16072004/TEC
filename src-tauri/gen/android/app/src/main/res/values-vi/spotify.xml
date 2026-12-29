@@ -1,4 +1,4 @@
 <resources>
-    <string name="spotify_title">TEC • Điều khiển Spotify</string>
-    <string name="spotify_description">Chỉ sau khi bạn ra lệnh, TEC đọc giao diện Spotify và nhấn nút tương ứng. Nội dung màn hình chỉ được xử lý trên điện thoại. Bạn có thể tắt dịch vụ bất cứ lúc nào.</string>
+    <string name="spotify_title">TEC • Điều khiển ứng dụng và web</string>
+    <string name="spotify_description">Khi bạn yêu cầu, TEC đọc nhãn, nhấn nút và điền ô trong ứng dụng hoặc trang web đã chọn. Nhãn được xử lý trên điện thoại. Bạn có thể tắt dịch vụ bất cứ lúc nào.</string>
 </resources>

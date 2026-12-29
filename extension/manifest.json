@@ -1,0 +1,10 @@
+{
+ "manifest_version":3,"name":"TEC • Browser companion","version":"3.9.8",
+ "description":"Pair once with TEC Desktop and control the active tab on sites you approve.",
+ "permissions":["activeTab","scripting","storage","alarms"],
+ "optional_host_permissions":["https://*/*"],
+ "host_permissions":["http://127.0.0.1/*"],
+ "icons":{"128":"icon.png"},
+ "action":{"default_icon":"icon.png","default_popup":"popup.html"},
+ "background":{"service_worker":"worker.js"}
+}

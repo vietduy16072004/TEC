@@ -51,6 +51,13 @@ type Entry = {
 };
 type Startup = { enabled: boolean; managed: boolean; packaged: boolean };
 
+import { cleanSpeech, voiceCommand, launchCandidate } from "./transcript";
+import { greet, mediaPlan } from "./dialog";
+import { website, commandLine } from "./commands";
+import { BrowserSettings } from "./BrowserSettings";
+import { TaskPanel } from "./TaskPanel";
+import { task, type Task } from "./tasks";
+import { AppLibrary } from "./AppLibrary";
 const native = isTauri();
 const android = /Android/i.test(navigator.userAgent);
 const tabs = [
@@ -73,7 +80,17 @@ function App() {
   const [dark, theme] = useState(localStorage.theme !== "light");
   const [lang, language] = useState(localStorage.lang || "en");
   const tr = translator(lang);
-  const [speak, setSpeak] = useState(localStorage.speak === "true");
+  const [speak, setSpeak] = useState(localStorage.speak !== "false");
+  const [appHints,hints]=useState(localStorage.appHints==="true");
+  const [handsFree, setHandsFree] = useState(
+    localStorage.quickVoice !== "false",
+  );
+  const [activeTask, setTask] = useState<Task & {launchFirst?:boolean}>();
+  const mediaApp = useRef("");
+  const reviewVoice = useRef(false);
+  const sendVoice = useRef(false);
+  const [sendingVoice, setSendingVoice] = useState(false);
+  const [sentVoice, showSentVoice] = useState("");
   const [page, go] = useState(
       localStorage.tecWelcome1 ? "Assistant" : "Welcome",
     ),
@@ -179,6 +196,7 @@ function App() {
     ask(undefined);
     filter("");
     show([]);
+    showSentVoice("");
     go(p);
   }
   function draft(value: string) {
@@ -200,6 +218,9 @@ function App() {
       speechSynthesis.cancel();
       speechSynthesis.speak(line);
     }
+  }
+  function acknowledge() {
+    reply(vi ? "Được thôi." : "Sure.");
   }
   const [partial, preview] = useState("");
   useEffect(() => {
@@ -272,11 +293,19 @@ function App() {
     };
   }, [apps, pc]);
   async function microphone(cancel = false) {
+    if (activeTask) return;
     if (stop.current) {
+      reviewVoice.current = true;
+      if (sendVoice.current) return;
       stop.current.end(cancel);
       return;
     }
     if (!idle || pending.current) return;
+    reviewVoice.current = false;
+    sendVoice.current = false;
+    setSendingVoice(false);
+    let submitted = "";
+    showSentVoice("");
     pending.current = true;
     say("");
     choose(false);
@@ -286,7 +315,12 @@ function App() {
     setStage("opening");
     window.speechSynthesis?.cancel();
     try {
-      const value = await record(
+      let names:string[]=pc?[]:catalog??[];
+      let revision=0;
+      const lookup=pc||text.trim()?Promise.resolve():invoke<string[]>("installed")
+        .then(list=>{names=list;revision++}).catch(()=>{});
+      const normalize=(line:string)=>text.trim()?cleanSpeech(line):voiceCommand(commandLine(line),names,pc,website);
+      const heard = await record(
         lang,
         level,
         (r) => {
@@ -298,10 +332,41 @@ function App() {
           bars((prev) => [...prev.slice(-37), amp]);
         },
         () => setStage("processing"),
+        handsFree && !pc && !text.trim() ? (line) =>
+          !!greet(line, vi) || ["time","app","calculator","chrome","notepad","site"].includes(command(line).target) : undefined,
+        normalize,
+        (line) => {
+          if (pc || text.trim()) return false;
+          const raw = commandLine(cleanSpeech(line)).replace(/[.!?…]+$/u,"").trim();
+          const name = raw.match(/^(?:open|launch|mở|bật)\s+(.+)$/iu)?.[1];
+          return !!name && names.filter(n=>n.toLowerCase()===name.toLowerCase()).length===1
+            && command(raw).target==="app";
+        },
+        ()=>revision,
       );
+      if(heard && !greet(heard,vi) && !text.trim()){
+        preview(normalize(heard));
+        await Promise.race([lookup,new Promise(resolve=>setTimeout(resolve,launchCandidate(heard) || /^(?:open|launch|mở|bật|đóng|close) /iu.test(commandLine(heard))?1200:180))]);
+      }
+      const value = normalize(heard);
+      if (heard && !value) throw Error("MIC_TIMEOUT");
       if (value) {
-        write((old) => (old ? old.trimEnd() + " " + value : value));
-        say(tr("Review the text before continuing."));
+        const combined = text.trimEnd() ? text.trimEnd() + " " + value : value;
+        const automatic = !reviewVoice.current && handsFree &&
+          !text.trim() &&
+          !pc &&
+          (greet(value, vi) ||
+            ["time", "app", "calculator", "chrome", "notepad", "site"].includes(
+              command(value).target,
+            ));
+        if (sendVoice.current || automatic) {
+          submitted = combined.trim();
+          showSentVoice(submitted);
+          write("");
+        } else {
+          write(combined);
+          say(tr("Review the text before continuing."));
+        }
       }
     } catch (e) {
       helpMic(
@@ -314,6 +379,9 @@ function App() {
       preview("");
       setStage("idle");
     }
+    // Pass the final transcript to the dispatcher directly. Do not wait for
+    // a textarea render or replay a submit through a React effect.
+    if (submitted) await run(undefined, submitted);
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -336,12 +404,28 @@ function App() {
   >([]);
   const [desktopBusy, setDesktopBusy] = useState(false);
   useEffect(() => setWindowChoices([]), [text, page, pc]);
-  async function run(choice?: string) {
-    const raw = text.trim();
+  async function run(choice?: string, voiceText?: string) {
+    const raw = commandLine(voiceText ?? text);
     if (!raw || !idle) return;
     choose(false);
+    const welcome = greet(raw, vi);
+    if (welcome) {
+      reply(welcome);
+      write("");
+      return;
+    }
+    const job = task(raw);
+    if (job && (!pc || job.name.startsWith("https://"))) {
+      if (pc && !link.remote?.permissions.includes("browser")) {
+        say(vi ? "Trên PC, mở Không gian và bật quyền điều hướng trình duyệt." : "Enable browser navigation in Space on the PC.");
+        return;
+      }
+      setTask({...job,launchFirst:!pc && /^(open|launch|mở|truy cập)\s/iu.test(raw)});
+      return;
+    }
+    const plan = pc ? undefined : mediaPlan(raw, mediaApp.current || (/^(?:pause|stop|tạm dừng|dừng nhạc)[.!?]*$/iu.test(raw)?"Spotify":""));
     const action = command(raw);
-    if (action.target === "invalid") {
+    if (!plan && action.target === "invalid") {
       say(
         vi
           ? "Hãy nhập tên ứng dụng, không kèm đường dẫn hay lệnh khác."
@@ -352,6 +436,33 @@ function App() {
     if (pending.current) return;
     pending.current = true;
     try {
+      if (
+        plan &&
+        !(
+          plan.name.toLowerCase() === "spotify" &&
+          ["play", "next", "previous"].includes(plan.action) &&
+          ["resume", "next", "previous"].includes(action.target)
+        )
+      ) {
+        setDesktopBusy(true);
+        acknowledge();
+        const reused = await invoke<boolean>("media", plan);
+        mediaApp.current = plan.name;
+        say(
+          plan.name +
+            " · " +
+            (reused
+              ? vi
+                ? "Đã dùng lại thao tác"
+                : "Reused control"
+              : vi
+                ? "Đã gửi thao tác và lưu mẫu"
+                : "Control requested and saved"),
+        );
+        write("");
+        await entries("history", raw);
+        return;
+      }
       if (
         action.target === "resume" ||
         action.target === "playList" ||
@@ -367,6 +478,7 @@ function App() {
           return;
         }
         setDesktopBusy(true);
+        acknowledge();
         setWindowChoices([]);
         say(vi ? "Đang điều khiển Spotify…" : "Controlling Spotify…");
         const result = android
@@ -379,6 +491,7 @@ function App() {
               name: action.query || "",
               choice: null,
             });
+        mediaApp.current = "Spotify";
         const messages = {
           resume: [
             "Resuming the current track.",
@@ -438,6 +551,7 @@ function App() {
         );
         if (android) {
           await mobileAction("spotify", { action: action.target, name });
+          mediaApp.current = "Spotify";
           reply(
             (vi ? "Đã yêu cầu mở playlist " : "Requested playlist ") +
               name +
@@ -468,6 +582,7 @@ function App() {
           );
           return;
         }
+        mediaApp.current = action.target === "playlist" ? "Spotify" : "";
         reply(
           action.target === "close"
             ? (vi ? "Đã gửi yêu cầu đóng " : "Requested to close ") +
@@ -496,6 +611,34 @@ function App() {
         return;
       }
       if (action.target === "draft") {
+        if (
+          native &&
+          (!android || link.remote?.permissions.includes("ai")) &&
+          (raw.endsWith("?") ||
+            /^(?:what|why|who|how|when|where|tại sao|vì sao|ai là|giải thích|cho tôi biết) /iu.test(
+              raw,
+            ))
+        ) {
+          setDesktopBusy(true);
+          say(vi ? "Đang suy nghĩ…" : "Thinking…");
+          const answer = await invoke<{ text: string }>(
+            android ? "space" : "assistant",
+            {
+              request: {
+                op: android ? "ai" : "local",
+                task: "ask",
+                lang,
+                text: raw,
+                memory: "",
+                approved: false,
+              },
+            },
+          );
+          reply(answer.text);
+          write("");
+          await entries("history", raw);
+          return;
+        }
         say(
           vi
             ? "TEC chưa hiểu lệnh này. Hãy thử diễn đạt lại hoặc chọn ✨ để hỏi AI."
@@ -511,12 +654,18 @@ function App() {
           }),
         );
       else {
+        if(android && ["chrome_extensions","chrome_store"].includes(action.target)){
+          say(vi?"Chọn PC đã ghép đôi để quản lý tiện ích Chrome trên Windows.":"Choose a paired PC to manage Chrome extensions on Windows.");
+          return;
+        }
         if (!android && action.target === "settings") {
           change("Settings");
           write("");
           return;
         }
         if (!native) throw Error("Open the Windows app to run this command.");
+        setDesktopBusy(true);
+        acknowledge();
         await invoke(android ? "launch" : "launch_local", {
           target:
             android && action.target === "notepad" ? "app" : action.target,
@@ -525,7 +674,8 @@ function App() {
               ? "Notepad"
               : action.query || "",
         });
-        reply(
+        mediaApp.current = action.name || "";
+        say(
           (vi ? "Đã gửi yêu cầu mở " : tr("Requested ")) +
             (action.name || (action.target === "web" ? "Google" : "YouTube")) +
             ".",
@@ -534,7 +684,22 @@ function App() {
       await entries("history", raw);
       write("");
     } catch (e) {
-      say(notice(e, vi));
+      const code = String(e);
+      reply(
+        code.includes("MEDIA_ACCESS")
+          ? vi
+            ? "Hãy bật TEC trong Trợ năng để điều khiển media."
+            : "Enable TEC in Accessibility for media controls."
+          : code.includes("MEDIA_AMBIGUOUS")
+            ? vi
+              ? "Có nhiều kết quả. Hãy chọn thủ công hoặc nói tên cụ thể hơn."
+              : "Multiple matches. Choose manually or be more specific."
+            : code.includes("MEDIA_MISSING")
+              ? vi
+                ? "Không tìm thấy nút phù hợp. Mở trình phát và hiện các nút điều khiển."
+                : "No matching control. Open the player and show its controls."
+              : notice(e, vi),
+      );
     } finally {
       setDesktopBusy(false);
       pending.current = false;
@@ -676,7 +841,7 @@ function App() {
                     ? tr("Run on PC · ") + link.info?.peer.slice(0, 6)
                     : "") ||
                   (recording
-                    ? tr("Tap stop when you finish speaking.")
+                    ? (vi ? "Nhấn ↑ để gửi hoặc ■ để xem lại." : "Tap ↑ to send or ■ to review.")
                     : idle
                       ? vi
                         ? "Nhấn micrô hoặc nhập nội dung bên dưới."
@@ -684,11 +849,27 @@ function App() {
                       : tr("Processing on this device"))}
               </div>
             </section>
+            {activeTask && (
+              <TaskPanel
+                task={activeTask}
+                remote={android && pc && activeTask.name.startsWith("https://")}
+                android={android}
+                vi={vi}
+                close={() => setTask(undefined)}
+              />
+            )}
             <div className="commands">
+              {sentVoice && (
+                <div className="sent-voice" role="status">
+                  <AudioLines size={17} aria-hidden="true" />
+                  <span>{vi ? "Đã gửi" : "Sent"}</span>
+                  <bdi>{sentVoice}</bdi>
+                </div>
+              )}
               {windowChoices.length > 0 && (
                 <section className="window-choices">
                   {windowChoices.map((w) => (
-                    <button key={w.key} onClick={() => run(w.key)}>
+                    <button key={w.key} onClick={() => run(w.key, sentVoice || undefined)}>
                       {w.title}
                     </button>
                   ))}
@@ -750,11 +931,11 @@ function App() {
                       dir="auto"
                     >
                       {text && text.trimEnd() + " "}
-                      {partial || (
+                      {partial || (!text.trim() && (
                         <span>
                           {recording ? tr("Listening…") : tr("Transcribing…")}
                         </span>
-                      )}
+                      ))}
                     </div>
                     {recording && (
                       <div className="level-bars" aria-hidden="true">
@@ -786,6 +967,7 @@ function App() {
                     onChange={(e) => {
                       choose(false);
 
+                      showSentVoice("");
                       write(e.target.value);
                       say("");
                     }}
@@ -829,15 +1011,22 @@ function App() {
                     <Copy />
                   </button>
                 )}
-                {recording ? (
-                  <button
+                {recording || (stage === "processing" && !reviewVoice.current && !sendingVoice) ? (
+                  <>
+                  {recording && <button
                     onClick={() => microphone(true)}
                     aria-label={tr("Cancel recording")}
                     title={tr("Cancel recording")}
                   >
                     <X />
+                  </button>}
+                  <button className="send" title={vi ? "Gửi lời nói" : "Send voice command"}
+                    aria-label={vi ? "Gửi lời nói" : "Send voice command"}
+                    onClick={() => { if (stop.current && !sendVoice.current && !reviewVoice.current) { sendVoice.current = true; setSendingVoice(true); stop.current.end(false); setStage("processing"); } }}>
+                    <ArrowUp />
                   </button>
-                ) : (
+                  </>
+                ) : idle ? (
                   <button
                     className="send"
                     title={tr("Run command")}
@@ -847,7 +1036,7 @@ function App() {
                   >
                     <ArrowUp />
                   </button>
-                )}
+                ) : null}
               </div>
               <div className="quick">
                 {actions.map(([label, Icon, en, v]) => (
@@ -961,8 +1150,25 @@ function App() {
                   </span>
                   <ArrowUpRight size={16} />
                 </button>
+                <AppLibrary
+                  vi={vi}
+                  connected={pc}
+                  run={(line,edit)=>{
+                    change("Assistant");
+                    if(edit){write(line);requestAnimationFrame(()=>input.current?.focus());}
+                    else void run(undefined,line);
+                  }}
+                  replay={(name, goals) => {
+                    change("Assistant");
+                    setTask({ name, goals });
+                  }}
+                />
                 {android ? (
                   <section className="panel">
+                    <div>
+                      <span>{vi?"Gợi ý tên ứng dụng đã cài":"Installed app hints"}<small>{vi?"Chia sẻ tên ứng dụng với dịch vụ giọng nói Android nếu được hỗ trợ. Dịch vụ có thể dùng mạng.":"Share app names with supported Android speech services. They may use the network."}</small></span>
+                      <button className="toggle" role="switch" aria-label={vi?"Gợi ý ứng dụng":"App hints"} aria-checked={appHints} onClick={()=>{localStorage.appHints=String(!appHints); hints(!appHints)}}/>
+                    </div>
                     <div>
                       <AudioLines />
                       <span>
@@ -990,11 +1196,13 @@ function App() {
                     <div>
                       <AudioLines />
                       <span>
-                        {vi ? "Điều khiển Spotify" : "Spotify controls"}
+                        {vi
+                          ? "Điều khiển ứng dụng và web"
+                          : "App and web controls"}
                         <small>
                           {vi
-                            ? "Tùy chọn. Khi bạn ra lệnh, TEC dùng Trợ năng để đọc và nhấn nút trong Spotify. Nội dung chỉ được xử lý trên điện thoại."
-                            : "Optional. On your command, TEC uses Accessibility to read and tap Spotify controls. Screen contents stay on this phone."}
+                            ? "Tùy chọn. Khi bạn ra lệnh, TEC dùng Trợ năng để đọc nhãn, nhấn nút và điền ô trong ứng dụng hoặc trang web bạn chọn. Nội dung chỉ được xử lý trên điện thoại."
+                            : "Optional. On your command, TEC uses Accessibility to read labels, tap controls and fill fields in the app or site you select. Screen contents stay on this phone."}
                         </small>
                       </span>
                       <button
@@ -1062,6 +1270,7 @@ function App() {
                       </div>
                     </section>
                     <AISettings />
+                    <BrowserSettings vi={vi} />
                     <h3>Windows</h3>
                     <section className="panel">
                       <div>
@@ -1126,6 +1335,32 @@ function App() {
                       aria-label={tr("Dark theme")}
                       aria-checked={dark}
                       onClick={() => theme(!dark)}
+                    >
+                      <i />
+                    </button>
+                  </div>
+                  <div>
+                    <AudioLines />
+                    <span>
+                      {vi ? "Phản hồi ngay khi nói" : "Quick voice replies"}
+                      <small>
+                        {vi
+                          ? "Tự gửi lời chào, hỏi giờ và mở ứng dụng hoặc trang HTTPS trên thiết bị này sau khi nói."
+                          : "Automatically submit greetings, time checks and requests to open apps or HTTPS sites after dictation."}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      className="toggle"
+                      role="switch"
+                      aria-label={
+                        vi ? "Phản hồi ngay khi nói" : "Quick voice replies"
+                      }
+                      aria-checked={handsFree}
+                      onClick={() => {
+                        localStorage.quickVoice = String(!handsFree);
+                        setHandsFree(!handsFree);
+                      }}
                     >
                       <i />
                     </button>
@@ -1290,7 +1525,7 @@ function App() {
                 className="destination"
                 disabled={!idle}
                 onClick={() => {
-                  if (!pc && !link.remote?.permissions.includes("control"))
+                  if (!pc && !link.remote?.permissions.some(k=>k==="control"||k==="browser"))
                     change("Space");
                   else target(!pc);
                 }}

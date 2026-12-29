@@ -1,10 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { cleanSpeech, speechPreview, corroborateOpen } from "./transcript";
 type Frame = {
   phase?: string;
   level?: number;
   done?: boolean;
+  reuse?:boolean;
   error?: string;
   text?: string;
+  alternatives?:string[];
 };
 const phone = /Android/i.test(navigator.userAgent);
 export const mobileAction = <T>(op: string, args: object = {}) =>
@@ -16,11 +19,15 @@ export async function record(
   ready: (r: Recording) => void,
   preview: (text: string, amp: number) => void,
   processing: () => void,
+  quick?: (line:string)=>boolean,
+  normalize:(text:string)=>string=cleanSpeech,
+  exactLaunch:(raw:string)=>boolean=()=>false,
+  catalogRevision:()=>number=()=>0,
 ) {
   const device = localStorage.tecMicrophone || "";
   const call = (op: string) =>
     phone
-      ? mobileAction<Frame>("voice", { op, lang })
+      ? mobileAction<Frame>("voice", { op, lang, appHints:localStorage.appHints==="true" })
       : invoke<Frame>("capture", { op, device, lang });
   let stop = false,
     cancel = false,
@@ -37,25 +44,40 @@ export async function record(
   const started = Date.now();
   let stopping = false;
   let transcript = "";
-  let nextPreview = started + 850;
+  let nextPreview = started + 410;
   let inFlight = false;
-  let heard = false;
+  let heard = false, retry = false;
+
+  let lastSound=0, candidate="", reusable="";
+  let rawPreview="", revision=catalogRevision();
+  const resolveFinal=(frame:Frame)=>{
+    const line=frame.text || "";
+    if(lang!=="en" || !line)return line;
+    return corroborateOpen(line,phone ? frame.alternatives??[] : [rawPreview],exactLaunch);
+  };
   // Whisper can take longer than one poll. Keep stop and cancel responsive.
   function updatePreview() {
     if (phone || stopping || inFlight || !heard || Date.now() < nextPreview)
       return;
     inFlight = true;
+    reusable="";
     heard = false;
-    nextPreview = Date.now() + 1250;
+    nextPreview = Date.now() + 350;
     void call("preview")
       .then((result) => {
         if (!closed && !stop && !cancel && !stopping && result.text?.trim()) {
-          transcript = result.text;
-          preview(transcript, level.current);
+          rawPreview=result.text;
+          const line=speechPreview(normalize(rawPreview));
+          if (line) {
+            candidate=line;
+            if(exactLaunch(result.text)) reusable=result.text;
+            transcript=line;
+            preview(line,level.current);
+          } else if (!retry) { heard=true; retry=true; }
         }
       })
       .catch(() => {
-        // Silence or a short first syllable can be retried on the next phrase.
+        if (!retry && !stopping) { heard=true; retry=true; }
       })
       .finally(() => {
         inFlight = false;
@@ -68,7 +90,7 @@ export async function record(
       if (frame.error) throw Error(frame.error);
       if (frame.phase === "done") {
         closed = true;
-        return frame.text || "";
+        return resolveFinal(frame);
       }
       if (frame.phase === "processing") {
         processing();
@@ -81,29 +103,43 @@ export async function record(
         ready({ end });
       }
       level.current = frame.level || 0;
-      if (frame.text?.trim()) transcript = frame.text;
-      if (level.current >= 0.006) heard = true;
+      if(frame.text?.trim()) rawPreview=frame.text;
+      if (frame.text?.trim() || revision!==catalogRevision()) {
+        revision=catalogRevision();
+        candidate=speechPreview(normalize(rawPreview));
+        transcript=candidate || transcript;
+      }
+      if (level.current >= 0.012) { heard = true; retry = false; }
       preview(transcript, level.current);
+      if (!phone && quick && !stopping) {
+        if (level.current >= 0.035) lastSound=Date.now();
+        const quietMs = Date.now()-lastSound;
+        // Give a nearly finished preview a chance to avoid a second model run.
+        if (lastSound && candidate && quietMs>=620 && (!inFlight || quietMs>=1000) && quick(candidate)) stop=true;
+      }
       if (!stop && !frame.done) updatePreview();
       if (Date.now() - started > 70000) throw Error("MIC_TIMEOUT");
       if (!stopping && (stop || frame.done || Date.now() - started >= 60000)) {
         stopping = true;
         processing();
-        frame = await call("stop");
+        const fast=!phone && !inFlight && reusable && !heard;
+        frame = await call(fast?"finish":"stop");
+        if (fast && frame.reuse) { closed=true; return reusable; }
         if (!phone) {
           closed = true;
-          return frame.text || "";
+          return resolveFinal(frame);
         }
         stop = false;
       }
-      await new Promise((r) => setTimeout(r, 95));
+      await new Promise((r) => setTimeout(r, 50));
       frame = await call("poll");
     }
   } finally {
-    closed = true;
     document.removeEventListener("visibilitychange", hide);
     level.current = 0;
-    if (!closed) await call("cancel").catch(() => {});
+    const abort = !closed;
+    closed = true;
+    if (abort) await call("cancel").catch(() => {});
   }
 }
 const notices: Record<string, [string, string]> = {
