@@ -68,6 +68,30 @@ export function profileFor(label:string){
 }
 export const aliasKey=(alias:string)=>"tec.voice.disabled."+fold(alias);
 export const aliasEnabled=(alias:string)=>typeof localStorage==="undefined" || localStorage.getItem(aliasKey(alias))!=="1";
+const customKey="tec.voice.custom.v1";
+type Alias={target:string; phrase:string};
+function savedAliases():Alias[]{
+  try{
+    const rows=JSON.parse(localStorage.getItem(customKey)||"[]");
+    return Array.isArray(rows)?rows.filter(r=>typeof r?.target==="string" && typeof r.phrase==="string"):[];
+  }catch{return []}
+}
+export const customAliases=(target:string)=>savedAliases().filter(r=>r.target===target).map(r=>r.phrase);
+export function saveAlias(target:string,raw:string,apps:string[]){
+  const phrase=raw.normalize("NFC").trim().replace(/\s+/gu," ");
+  const key=fold(phrase);
+  if(key.length<2 || phrase.length>64 || !/^[\p{L}\p{M}\p{N} '-]+$/u.test(phrase) ||
+    /^(?:open|launch|mo|bat|close|dong|app|application|ung dung|the app)\b|\b(?:and|then|roi|va|playlist|playlists)\b| (?:please|nhe|nha|for me|giup toi|cho toi)$/.test(key))return "invalid";
+  const rows=savedAliases();
+  if(["ab","a b"].includes(key) || rows.some(r=>fold(r.phrase)===key) || apps.some(a=>fold(a)===key)
+    || profiles.some(p=>[...p.aliases,...p.names].some(a=>fold(a)===key)))return "duplicate";
+  localStorage.setItem(customKey,JSON.stringify([...rows,{target,phrase}]));
+  localStorage.removeItem(aliasKey(phrase));
+}
+export function removeAlias(target:string,phrase:string){
+  localStorage.setItem(customKey,JSON.stringify(savedAliases().filter(r=>r.target!==target || r.phrase!==phrase)));
+  localStorage.removeItem(aliasKey(phrase));
+}
 function resolveAlias(name:string,apps:string[],remote:boolean){
   const profile=profiles.find(p=>p.aliases.some(a=>fold(a)===name));
   if(!profile)return;
@@ -110,6 +134,15 @@ export function voiceCommand(raw:string,apps:string[],remote=false,site?:(s:stri
   const literal=apps.filter(a=>fold(a)===name);
   if(literal.length>1)return text;
   if(!literal.length){
+    const custom=!remote && savedAliases().find(r=>fold(r.phrase)===name);
+    if(custom){
+      if(!aliasEnabled(name))return text;
+      if(custom.target.startsWith("https://")){
+        const domain=site?.("Open "+custom.target);
+        return domain?verb+domain:text;
+      }
+      return apps.filter(a=>a===custom.target).length===1?verb+custom.target:text;
+    }
     const resolved=resolveAlias(name,apps,remote);
     if(resolved!==undefined)return resolved?verb+resolved:text;
   }

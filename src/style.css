@@ -896,23 +896,16 @@ button.toggle[aria-checked="false"]:hover:not(:disabled) {
 .skills {
   margin: 14px 0;
 }
-.skills > summary {
+.skills > .library-count {
   display: flex;
   align-items: center;
   gap: 12px;
-  cursor: pointer;
   padding: 16px;
   color: var(--accent);
   font-weight: 600;
 }
-.skills > summary small {
+.skills > .library-count small {
   margin: 0 0 0 auto;
-}
-.skills > summary:after {
-  content: "⌄";
-}
-.skills[open] > summary:after {
-  transform: rotate(180deg);
 }
 .skills p {
   margin: 0 16px 16px;
@@ -1145,3 +1138,19 @@ button.toggle[aria-checked="false"]:hover:not(:disabled) {
 .skills .app-controls .saved button {font-size:.85rem; min-height:34px;}
 .skills .app-controls button[aria-pressed=false] {background:transparent;color:inherit;border:1px solid var(--edge);}
 .skills .app-controls small {margin-top:12px;font-size:.82rem;}
+
+.history-tools,.alias-editor,.assist-bar {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.history-tools {margin:12px 0}
+.history-tools strong {width:100%}
+.history-tools button,.alias-editor button {background:var(--hi);min-height:38px;padding:8px 12px;border-radius:12px}
+.entries input.history-check {flex:0 0 21px;width:21px;height:21px;accent-color:#7464ff;cursor:pointer}
+.entries .history-check + span {flex:1 1 65%;min-width:0;overflow-wrap:anywhere}
+.alias-editor {margin-top:14px;align-items:end}
+.alias-editor label {flex:1 1 140px;min-width:0}
+.alias-editor input {display:block;width:100%;padding:10px;margin-top:6px;border:1px solid var(--edge);border-radius:10px;background:var(--hi);color:var(--fg)}
+.compact-assist {background:linear-gradient(transparent,#080b164a);justify-content:end}
+.compact-assist > header,.compact-assist > footer,.compact-assist > nav,.compact-assist .orb,.compact-assist h1,.compact-assist .quick {display:none}
+.compact-assist main {flex:none;max-height:92dvh;overflow:auto;justify-content:flex-start;padding:10px 16px 20px;background:var(--bg);border-radius:26px 26px 0 0;box-shadow:0 -8px 36px #0003}
+.assist-bar {width:100%;justify-content:space-between}
+.compact-assist .subtitle {font-size:14px;margin:6px 0;min-height:0;line-height:1.4}
+.compact-assist .commands {width:100%;margin:10px 0 0}

@@ -106,8 +106,16 @@ fn records(
     remove: Option<i64>,
     edit: Option<i64>,
     resolve: Option<bool>,
+    history_ids: Option<Vec<i64>>,
+    clear_history: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let state = db.lock().map_err(error)?;
+    if history_ids.is_some() || clear_history == Some(true) {
+        if kind != "history" || body.is_some() || remove.is_some() || edit.is_some() {
+            return Err("Invalid history request".into());
+        }
+        store::delete_history(&state.db, history_ids).map_err(error)?;
+    }
     store::records(
         &state.db,
         kind,
