@@ -37,6 +37,15 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/spotify_controls" />
         </service>
+        <service android:name=".TecVoiceService" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/tec_voice" />
+        </service>
+        <service android:name=".TecSessionService" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
         <activity android:name=".PairScanner" android:exported="false" android:screenOrientation="portrait" />
 
         <activity

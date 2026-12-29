@@ -333,6 +333,7 @@ button.live {
   background: #df4164;
 }
 .send {
+  padding: 0;
   background: var(--hi);
   width: 39px;
   height: 39px;
@@ -435,6 +436,23 @@ h3 {
 .find {
   gap: 16px;
   padding: 20px;
+}
+.panel > .access-guide {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  line-height: 1.5;
+}
+.access-guide summary {
+  padding: 10px 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+.access-guide details small { margin: 0 0 10px; }
+.access-guide .link {
+  min-height: 44px;
+  background: var(--hi);
+  white-space: normal;
 }
 .panel > div + div {
   border-top: 1px solid var(--edge);

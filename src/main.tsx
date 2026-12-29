@@ -1,3 +1,4 @@
+import { SendIcon } from "./SendIcon";
 import { Locale, translator } from "./i18n";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,7 +8,6 @@ import {
   Network,
   Sparkles,
   AudioLines,
-  ArrowUp,
   ArrowUpRight,
   BookOpen,
   Check,
@@ -191,6 +191,37 @@ function App() {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [page]);
+  // A system voice session can finish before the Tauri activity exists.
+  // Persist its successful commands in the normal history on the next resume.
+  const [panelRevision, refreshPanel] = useState(0);
+  useEffect(() => {
+    if (!android || !native) return;
+    let draining=false;
+    const drain=async()=>{
+      if(draining || document.hidden)return;
+      draining=true;
+      try {
+        const keys=Object.keys(localStorage).filter(k=>/^tec\.panel\.history\.\d{13}$/.test(k)).sort();
+        for(const key of keys){
+          const body=localStorage.getItem(key);
+          if(!body)continue;
+          await invoke("records",{kind:"history",body,panelTime:Number(key.slice(-13))});
+          localStorage.removeItem(key);
+        }
+        if(keys.length)refreshPanel(n=>n+1);
+      }catch(e){warn(String(e))}
+      finally{draining=false}
+    };
+    void drain();
+    window.addEventListener("storage",drain);
+    window.addEventListener("focus",drain);
+    document.addEventListener("visibilitychange",drain);
+    return ()=>{
+      window.removeEventListener("storage",drain);
+      window.removeEventListener("focus",drain);
+      document.removeEventListener("visibilitychange",drain);
+    };
+  },[]);
   async function entries(kind: string, body?: string, remove?: number) {
     if (native) return invoke<Entry[]>("records", { kind, body, remove });
     const items: Entry[] = JSON.parse(localStorage.getItem(kind) || "[]");
@@ -211,7 +242,7 @@ function App() {
     return () => {
       current = false;
     };
-  }, [page, link.stamp, link.info?.online && Math.floor(Date.now() / 6000)]);
+  }, [page, panelRevision, link.stamp, link.info?.online && Math.floor(Date.now() / 6000)]);
   function change(p: string, back=false) {
     if (!idle || deleting) return;
     if(compact && p!=="Assistant"){setCompact(false);void mobileAction("assistant",{expand:true})}
@@ -900,7 +931,7 @@ function App() {
                     ? tr("Run on PC · ") + link.info?.peer.slice(0, 6)
                     : "") ||
                   (recording
-                    ? (vi ? "Nhấn ↑ để gửi hoặc ■ để xem lại." : "Tap ↑ to send or ■ to review.")
+                    ? (vi ? "Nhấn nút gửi hoặc ■ để xem lại." : "Tap Send or ■ to review.")
                     : idle
                       ? vi
                         ? "Nhấn micrô hoặc nhập nội dung bên dưới."
@@ -1082,7 +1113,7 @@ function App() {
                   <button className="send" title={vi ? "Gửi lời nói" : "Send voice command"}
                     aria-label={vi ? "Gửi lời nói" : "Send voice command"}
                     onClick={() => { if (stop.current && !sendVoice.current && !reviewVoice.current) { sendVoice.current = true; setSendingVoice(true); stop.current.end(false); setStage("processing"); } }}>
-                    <ArrowUp />
+                    <SendIcon size={23} />
                   </button>
                   </>
                 ) : idle ? (
@@ -1093,7 +1124,7 @@ function App() {
                     disabled={!text.trim() || !idle || desktopBusy}
                     onClick={() => run()}
                   >
-                    <ArrowUp />
+                    <SendIcon size={23} />
                   </button>
                 ) : null}
               </div>
@@ -1265,7 +1296,7 @@ function App() {
                           : "App and web controls"}
                         <small>
                           {vi
-                            ? "Tùy chọn. Khi bạn ra lệnh, TEC dùng Trợ năng để đọc nhãn, nhấn nút và điền ô trong ứng dụng hoặc trang web bạn chọn. Nội dung chỉ được xử lý trên điện thoại."
+                            ? "Khi bạn yêu cầu, TEC dùng Trợ năng để đọc nhãn, nhấn nút và điền thông tin. Nội dung chỉ được xử lý trên điện thoại này."
                             : "Optional. On your command, TEC uses Accessibility to read labels, tap controls and fill fields in the app or site you select. Screen contents stay on this phone."}
                         </small>
                       </span>
@@ -1281,13 +1312,27 @@ function App() {
                         <ArrowUpRight />
                       </button>
                     </div>
-                    <div>
+                    <div className={vi ? "access-guide" : undefined}>
                       <span role="status">{access===true ? (vi?"Trợ năng đã bật":"Accessibility enabled") :
-                        access===false ? (vi?"TEC chưa được cấp quyền hoặc Trợ năng đang tắt":"Access not granted or Accessibility is off") :
-                        (vi?"Chưa xác định trạng thái Trợ năng":"Accessibility status unavailable")}
-                        {access!==true && <small>{vi?"Mở ứng dụng không cần Trợ năng. Nếu Android từ chối và bạn tin tưởng TEC, vào Thông tin ứng dụng → ⋮ → Cho phép cài đặt bị hạn chế (nếu có), rồi bật TEC trong Trợ năng.":"Launching apps needs no Accessibility access. If Android denies access and you trust TEC, open App info → ⋮ → Allow restricted settings if available, then enable TEC in Accessibility."}</small>}
+                        access===false ? (vi?"Trợ năng chưa bật cho TEC":"Access not granted or Accessibility is off") :
+                        (vi?"Chưa rõ trạng thái Trợ năng":"Accessibility status unavailable")}
+                        {access!==true && (vi ? <small>Bạn vẫn có thể mở ứng dụng.</small> : <small>Launching apps needs no Accessibility access. If Android denies access and you trust TEC, open App info → ⋮ → Allow restricted settings if available, then enable TEC in Accessibility.</small>)}
                       </span>
-                      {access!==true && <button className="link" onClick={()=>mobileAction("permissions").catch(e=>warn(notice(e,vi)))}>{vi?"Thông tin ứng dụng":"App info"}</button>}
+                      {vi && access!==true && (
+                        <details>
+                          <summary>Nếu Android chặn quyền</summary>
+                          <small>
+                            Chỉ tiếp tục nếu bạn tin tưởng TEC. Mở Thông tin ứng dụng,
+                            nhấn ⋮ rồi chọn “Cho phép cài đặt bị hạn chế” (nếu có).
+                            Sau đó, bật TEC trong mục Trợ năng.
+                          </small>
+                        </details>
+                      )}
+                      {access!==true && (
+                        <button className="link" onClick={()=>mobileAction("permissions").catch(e=>warn(notice(e,vi)))}>
+                          {vi ? <>Thông tin ứng dụng <ArrowUpRight /></> : "App info"}
+                        </button>
+                      )}
                     </div>
                     <div>
                       <Mic />

@@ -1,3 +1,4 @@
+import { SendIcon } from "./SendIcon";
 import { useT } from "./i18n";
 import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -376,7 +377,7 @@ export function Intelligence({
                 disabled={invalid}
                 onClick={() => run(true)}
               >
-                {tr("Send once")}
+                <SendIcon /> {tr("Send once")}
               </button>
             </div>
           )}
