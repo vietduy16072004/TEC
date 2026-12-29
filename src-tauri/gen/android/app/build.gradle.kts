@@ -18,7 +18,7 @@ val tauriProperties = Properties().apply {
 val panelAssets = layout.buildDirectory.dir("generated/voicePanel")
 val bundlePanel = tasks.register<Exec>("bundleVoicePanel") {
     workingDir = file("../../../..")
-    inputs.files("../../../../src/assistantPanel.ts", "../../../../src/SendIcon.tsx", "../../../../src/commands.ts", "../../../../src/transcript.ts")
+    inputs.files("../../../../src/wave.ts", "../../../../src/assistantPanel.ts", "../../../../src/SendIcon.tsx", "../../../../src/commands.ts", "../../../../src/transcript.ts")
     outputs.dir(panelAssets)
     commandLine("node", "-e", "require('esbuild').buildSync({entryPoints:['src/assistantPanel.ts'],bundle:true,minify:true,outfile:process.argv[1]})",
         panelAssets.get().file("assistant.js").asFile.absolutePath)

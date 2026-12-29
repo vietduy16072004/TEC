@@ -6,15 +6,15 @@
 
 Use English or Vietnamese to launch apps, control music and work with visible controls on a phone or PC. Try a typed command first. Voice input, device pairing, browser access and cloud AI are optional.
 
-[Download TEC 3.10.0](https://github.com/vietduy16072004/TEC/releases/tag/v3.10.0) · [Control guide](V3.md) · [Media examples](V2.md) · [APK verification](https://github.com/vietduy16072004/TEC/actions/workflows/android.yml)
+[Download TEC 4.0.0](https://github.com/vietduy16072004/TEC/releases/tag/v4.0.0) · [Control guide](V3.md) · [Media examples](V2.md) · [APK verification](https://github.com/vietduy16072004/TEC/actions/workflows/android.yml)
 
-## Install the 3.10.0 sandbox preview
+## Install the 4.0.0 sandbox preview
 
 Run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the SHA-256 value beside the download on GitHub. These are evaluation builds. Back up local data before upgrading.
 
 | Download | Getting started |
 | --- | --- |
-| Windows x64 ZIP | Extract the unsigned portable build to a writable folder and open `TEC.exe` with WebView2 installed. For local speech, review and run `pwsh ./voice.ps1` from that folder. It downloads the engine and models once. Keep the resulting `voice` folder beside TEC. Local AI models are separate. |
+| Windows x64 ZIP | Extract the unsigned portable build to a writable folder and open `TEC.exe` with WebView2 installed. The local speech engine and models are included. Keep the `voice` folder beside TEC.exe. Press Ctrl+Alt+T while TEC is running to open TEC Mini. Local AI models are separate. |
 | Android APK | Install the universal debug APK on ARM64 or x86-64. Android requires the same signing identity to update an existing sandbox installation. |
 | Browser ZIP | Extract it, enable developer mode at `chrome://extensions` or `edge://extensions` and load the unpacked folder. In TEC Desktop, choose **Settings → Browser → Create code**. Pair within two minutes and allow each HTTPS site individually. |
 
@@ -74,7 +74,7 @@ Use PowerShell 7.4+, Docker Desktop with Linux containers, Node.js and the Windo
 
 ### Connect a phone over Wi-Fi
 
-1. Install the 3.10.0 sandbox APK over the previous sandbox build. Keep the Windows sandbox and Docker running on the same trusted Wi-Fi network as your phone. Use the language menu to switch the interface and voice input together.
+1. Install the 4.0.0 sandbox APK over the previous sandbox build. Keep the Windows sandbox and Docker running on the same trusted Wi-Fi network as your phone. Use the language menu to switch the interface and voice input together.
 2. On Windows, open **TEC Cloud → Space → Local server**, enable **Allow LAN connections**, select the Wi-Fi IPv4 address and create a QR code. Invitations expire after three minutes, one use or five attempts.
 3. On Android, choose **TEC Cloud → Space → Scan QR code** and allow network and camera access when prompted. Alternatively choose **Discover servers** or **Enter manually**. Use the IP, server ID and pairing code from the PC. Signing into the same account and unlocking a Space are separate steps.
 4. The Windows app authenticates the device and forwards encrypted requests to Docker over loopback. The phone remembers the PC public key and tries mDNS after an IP change. If multicast is blocked, use a new QR code. Android uses foreground polling for Cloud notifications in the sandbox. Direct Space pairing and its permissions remain separate.

@@ -296,6 +296,20 @@ fn call(mut body: Value) -> Result<Screen, String> {
     }
     serde_json::from_value(result).map_err(|_| "CHECK_TAB".into())
 }
+#[tauri::command]
+pub async fn first_visible_video()->Result<(),String>{
+    tauri::async_runtime::spawn_blocking(|| {
+        let origin="https://www.youtube.com";
+        let screen=call(json!({"origin":origin,"firstVideo":true}))?;
+        if !screen.scope.starts_with("first-video|"){return Err("CHECK_TAB".into())}
+        let mut links=screen.controls.iter().filter(|c|c.role=="link");
+        let link=links.next().ok_or("VIDEO_MISSING")?;
+        if links.next().is_some(){return Err("VIDEO_MISSING".to_owned())}
+        let next=call(json!({"origin":origin,"firstVideo":true,"scope":screen.scope,"pick":link,"value":""}))?;
+        if !next.verified{return Err("UNVERIFIED".to_owned())}
+        Ok(())
+    }).await.map_err(crate::error)?
+}
 pub fn execute(r: &Request) -> Result<Screen, String> {
     if !r.name.starts_with("https://") || r.vision {
         return Err("CHECK_TAB".into());

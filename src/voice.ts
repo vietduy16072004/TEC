@@ -23,11 +23,12 @@ export async function record(
   normalize:(text:string)=>string=cleanSpeech,
   exactLaunch:(raw:string)=>boolean=()=>false,
   catalogRevision:()=>number=()=>0,
+  wakeOnly=false,
 ) {
   const device = localStorage.tecMicrophone || "";
   const call = (op: string) =>
     phone
-      ? mobileAction<Frame>("voice", { op, lang, appHints:localStorage.appHints==="true" })
+      ? mobileAction<Frame>("voice", { op:wakeOnly && op==="start"?"wake":op, lang, appHints:!wakeOnly && localStorage.appHints==="true" })
       : invoke<Frame>("capture", { op, device, lang });
   let stop = false,
     cancel = false,
@@ -117,7 +118,11 @@ export async function record(
         // Give a nearly finished preview a chance to avoid a second model run.
         if (lastSound && candidate && quietMs>=620 && (!inFlight || quietMs>=1000) && quick(candidate)) stop=true;
       }
-      if (!stop && !frame.done) updatePreview();
+      if(wakeOnly && !phone && !stopping){
+        if(level.current>=.035)lastSound=Date.now();
+        if(lastSound && Date.now()-lastSound>650)stop=true;
+      }
+      if (!wakeOnly && !stop && !frame.done) updatePreview();
       if (Date.now() - started > 70000) throw Error("MIC_TIMEOUT");
       if (!stopping && (stop || frame.done || Date.now() - started >= 60000)) {
         stopping = true;
@@ -143,6 +148,7 @@ export async function record(
   }
 }
 const notices: Record<string, [string, string]> = {
+  MIC_LOCAL:["On-device recognition is unavailable. Use the microphone button.","Máy chưa hỗ trợ nhận dạng ngoại tuyến. Hãy dùng nút micrô."],
   MIC_ACCESS: [
     "Check microphone access and close other recording apps.",
     "Kiểm tra quyền micrô và đóng ứng dụng đang ghi âm.",

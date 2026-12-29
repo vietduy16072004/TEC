@@ -1,7 +1,8 @@
 import { sendPath } from "./SendIcon";
-import { command, commandLine, website } from "./commands";
+import { command, naturalLine, playerFor, destination, firstVideo, quickTarget, transport, website } from "./commands";
 import { voiceCommand } from "./transcript";
 
+import { animateWave } from "./wave";
 declare const TecSession: {request(id:number, op:string, arg:string):void};
 const root=document.body;
 root.innerHTML=`
@@ -22,10 +23,17 @@ input::placeholder{color:#c8cce1}
 #send:disabled{background:#ffffff12;color:#999eb8}
 #info{color:#dde3ff;font-size:14px;line-height:1.5;margin:0 6px 10px}
 #info:empty{display:none}
-#grant{font-size:15px;color:#b7caff}
+#players button{font-size:14px;color:#adcfff;border-radius:12px}#grant{font-size:15px;color:#b7caff}
+canvas{display:block;width:100%;height:54px}
+body.awake:before{content:"";position:fixed;inset:0;pointer-events:none;border-radius:24px;animation:wake 1.5s ease-out both}
+.awake main{animation:rise .24s ease-out}
+@keyframes wake{0%,100%{opacity:0}22%{opacity:1;box-shadow:inset 5px 0 20px #20cfff88,inset -5px 0 20px #aa56ff99}}
+@keyframes rise{from{transform:translateY(25px);opacity:.3}}
+@media(prefers-reduced-motion:reduce){.awake main,body.awake:before{animation:none}}
 </style>
-<main><header><button id="expand"><b>TEC</b> ↗</button><button id="close">×</button></header>
+<main><header><button id="expand"><b>TEC</b> ↗</button><button id="close">×</button></header><canvas aria-hidden="true"></canvas>
 <div id="info" role="status"></div><button hidden id="grant"></button>
+<button hidden id="review" style="font-size:15px;border-radius:12px"></button><div hidden id="players"><button>Spotify</button><button>YouTube Music</button><button>Zing MP3</button></div>
 <form><button type="button" id="mic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v5"/></svg></button>
 <input autocomplete="off" maxlength="300"/><button id="send" disabled>
 <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="${sendPath}"/></svg>
@@ -40,13 +48,25 @@ const sync=()=>{send.disabled=sending||(!listening&&!input.value.trim());mic.cla
 const stop=()=>{clearTimeout(timer);listening=false;sending=false;sync()};
 const cancel=()=>{if(listening)request("cancel");stop()};
 function start(){
-  clearTimeout(timer);sending=false;input.blur();input.value="";info.textContent="";grant.hidden=true;
+  sequence++;get("review").hidden=true;get("players").hidden=true;
+  queued="";clearTimeout(timer);sending=false;input.blur();input.value="";info.textContent="";grant.hidden=true;
   listening=true;sync();
   input.placeholder=vi?"Đang nghe…":"Listening…";
   request("start",{vi,hints:localStorage.appHints==="true"});
 }
-function beginPanel(key:number,apps:string[]){
-  id=key;names=apps;vi=(localStorage.lang||navigator.language).startsWith("vi");
+let ready=false,queued="";
+function appsReady(key:number,apps:string[]){
+  if(id!==key)return;
+  names=apps;ready=true;
+  if(queued && queued===input.value){
+    queued="";info.textContent="";run();
+  }
+}
+let level=0,dispose:(()=>void)|undefined;
+function beginPanel(key:number){
+  dispose?.();level=0;root.classList.add("awake");
+  dispose=animateWave(root.querySelector("canvas")!,()=>listening?level:0);
+  id=key;names=[];ready=false;queued="";vi=(localStorage.lang||navigator.language).startsWith("vi");
   get("close").ariaLabel=vi?"Đóng":"Close";
   get("expand").ariaLabel=vi?"Mở TEC":"Open TEC";
   mic.ariaLabel=vi?"Micrô":"Microphone";send.ariaLabel=vi?"Gửi":"Send";
@@ -54,26 +74,66 @@ function beginPanel(key:number,apps:string[]){
   grant.textContent=vi?"Mở quyền ứng dụng":"Open app permissions";
   start();
 }
-function endPanel(){stop();input.blur();input.value="";pending="";id=0}
+function endPanel(){dispose?.();root.classList.remove("awake");queued="";stop();input.blur();input.value="";pending="";id=0}
 function remember(){
   if(pending) localStorage.setItem("tec.panel.history."+Date.now(),pending);
   pending="";
 }
-function completed(key:number,ok:boolean){
+function completed(key:number,ok:boolean,reason=""){
+  if(id!==key)return;
+  if(reason){
+    sending=false;sync();
+    info.textContent=reason==="access"?(vi?"Bật Trợ năng cho TEC để chọn video.":"Enable TEC Accessibility to select videos."):(vi?"Chưa thấy video có thể chọn trong Chrome hoặc YouTube.":"No selectable video in Chrome or YouTube.");
+    return;
+  }
   if(id!==key)return;
   sending=false;
-  if(ok)remember();
+  if(ok){
+    if(firstVideo(naturalLine(pending)))info.textContent=vi?"Đã gửi yêu cầu chọn video.":"Video requested.";
+    else if(transport(command(pending).target))info.textContent=vi?"Đã gửi lệnh đến trình phát.":"Sent to the player.";
+    remember();
+  }
   else info.textContent=vi?"Không mở được. Kiểm tra lại tên ứng dụng.":"Could not open. Check the app name.";
   sync();
 }
+let sequence=0;
+function mediaState(key:number,state:string,ticket:number){
+  if(key!==id || ticket!==sequence || listening || sending)return;
+  info.textContent=state==="playing"?(vi?"Thiết bị đang phát âm thanh.":"Audio is playing."):
+    state==="paused"?(vi?"Âm thanh đã dừng.":"Audio stopped."):
+    (vi?"Đã gửi lệnh. Chưa xác nhận được trạng thái. Hãy chọn trình phát.":"Sent, but playback is unconfirmed. Choose a player.");
+  get("players").hidden=state!=="unknown" || command(input.value).target!=="resume";
+}
 function run(){
   if(sending||!input.value.trim())return;
-  const line=voiceCommand(commandLine(input.value),names,false,website);
+  sequence++;get("review").hidden=true;get("players").hidden=true;
+  if(destination(input.value.trim()).remote){
+    info.textContent=vi?"Cần xác nhận trên TEC trước khi gửi đến PC.":"Confirm in TEC before sending to your PC.";
+    get("review").textContent=vi?"Xem lại lệnh cho PC ↗":"Review PC command ↗";
+    get("review").hidden=false;return;
+  }
+  if(firstVideo(naturalLine(input.value))){
+    pending=input.value;sending=true;sync();request("run",{target:"firstVideo"});return;
+  }
+  const player=playerFor(input.value,localStorage.player);
+  if(player){
+    pending=input.value;sending=true;sync();request("run",{target:"player",query:player});return;
+  }
+  if(!ready && ["app","notepad"].includes(command(naturalLine(input.value)).target)){
+    queued=input.value;
+    info.textContent=vi?"Đang tìm ứng dụng…":"Finding app…";
+    return;
+  }
+  const line=voiceCommand(naturalLine(input.value),names,false,website);
   const result=command(line);
+  if(transport(result.target)){
+    pending=line;sending=true;sync();request("run",{target:"transport",query:result.target,sequence});return;
+  }
   if(result.target==="time"){
     info.textContent=new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
     pending=line;remember();return;
   }
+  if(result.target==="notepad"){result.target="app";result.query="Notepad"}
   if(result.target==="app"){
     const matches=names.filter(n=>n.toLowerCase()===result.query?.toLowerCase());
     if(matches.length!==1){
@@ -81,22 +141,25 @@ function run(){
       return;
     }
     result.query=matches[0];
-  }else if(!["settings","calculator","site","web","youtube","chrome"].includes(result.target)){
-    info.textContent=vi?"Hãy mở TEC để dùng lệnh này.":"Open TEC to use this command.";return;
+  }else if(!["settings","calculator","notepad","site","web","youtube","chrome"].includes(result.target)){
+    info.textContent=vi?"Chưa hỗ trợ lệnh này ở cửa sổ nổi. Thử “Mở Messenger” hoặc “Phát tiếp”.":"Open TEC to use this command.";return;
   }
   pending=line;sending=true;sync();request("run",result);
 }
-function voiceFrame(key:number,frame:{phase:string,text?:string,error?:string}){
+function voiceFrame(key:number,frame:{phase:string,level?:number,text?:string,error?:string}){
   if(id!==key||!listening)return;
   clearTimeout(timer);
-  if(frame.text)input.value=frame.text;
+  level=frame.level??0;
+  if(frame.text){input.value=frame.text;sync()}
   if(frame.phase==="done"||frame.error){
     const submit=sending;stop();input.placeholder=vi?"Nhập lệnh…":"Type a command…";
     if(frame.error){
       grant.hidden=frame.error!=="MIC_DENIED";
       info.textContent=!grant.hidden?(vi?"Cần cấp quyền micrô cho TEC.":"Allow microphone access for TEC."):
+        frame.error==="MIC_SERVICE"?(vi?"Không thể bật nhận dạng giọng nói. Thử lại hoặc nhập lệnh.":"Speech recognition unavailable. Retry or type a command."):
+        frame.error==="MIC_NETWORK"?(vi?"Kiểm tra kết nối mạng hoặc nhập lệnh.":"Check your connection or type a command."):
         (vi?"Chưa nghe rõ. Thử lại hoặc nhập lệnh.":"Try speaking again or type a command.");
-    }else if(submit || (localStorage.quickVoice!=="false" && /^(mở|bật|open|launch)\s/i.test(commandLine(input.value))))run();
+    }else if(submit || (localStorage.quickVoice!=="false" && (!!playerFor(input.value)||firstVideo(naturalLine(input.value))||quickTarget(command(naturalLine(input.value)).target))))run();
     return;
   }
   timer=window.setTimeout(()=>request("poll"),100);
@@ -108,9 +171,28 @@ get("expand").onclick=()=>{cancel();pending="";request("run",{target:"expand"})}
 grant.onclick=()=>request("run",{target:"permissions"});
 mic.onclick=()=>{if(listening){cancel();input.focus()}else start()};
 input.onfocus=()=>{cancel();input.placeholder=vi?"Nhập lệnh…":"Type a command…"};
-input.oninput=()=>{info.textContent="";sync()};
+input.oninput=()=>{sequence++;get("review").hidden=true;get("players").hidden=true;queued="";info.textContent="";sync()};
 root.querySelector("form")!.onsubmit=e=>{
   e.preventDefault();
-  if(listening){sending=true;clearTimeout(timer);sync();request("stop")}else run();
+  if(listening){
+    if(!input.value.trim()){
+      sending=true;clearTimeout(timer);sync();request("stop");return;
+    }
+    cancel();
+    input.placeholder=vi?"Nhập lệnh…":"Type a command…";
+  }
+  run();
 };
-Object.assign(window,{beginPanel,endPanel,completed,voiceFrame});
+get("review").onclick=()=>{
+  const line=input.value.trim();
+  if(!destination(line).remote)return;
+  localStorage.setItem("tec.remoteDraft",JSON.stringify({line,at:Date.now()}));
+  get("expand").click();
+};
+get("players").onclick=e=>{
+  if(e.target instanceof HTMLButtonElement){
+    input.value=(vi?"Mở ":"Open ")+e.target.textContent;
+    run();
+  }
+};
+Object.assign(window,{mediaState,beginPanel,appsReady,endPanel,completed,voiceFrame});

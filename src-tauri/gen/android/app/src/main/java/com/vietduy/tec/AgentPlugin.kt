@@ -14,16 +14,36 @@ import java.util.Locale
 class AgentPlugin(private val host: Activity) : Plugin(host) {
     private var tts: TextToSpeech? = null
     private var ready = false
+    private var downloader:android.speech.SpeechRecognizer?=null
 
     private fun language(call: Invoke) =
         if (call.getArgs().optString("lang") == "vi") "vi-VN" else "en-US"
 
     @Command
+    fun playback(call:Invoke){
+        val audio=host.getSystemService(android.media.AudioManager::class.java)
+        call.resolve(JSObject().apply{put("active",audio?.isMusicActive==true)})
+    }
+    @Command
     fun voice(call:Invoke){
         val op=call.getArgs().optString("op")
         host.runOnUiThread {
             try {
-                if(op=="start")tts?.stop()
+                if(op=="download"){
+                    if(android.os.Build.VERSION.SDK_INT<33 || !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host)){
+                        call.reject("MIC_LOCAL")
+                        return@runOnUiThread
+                    }
+                    downloader?.destroy()
+                    val recognizer=android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(host)
+                    downloader=recognizer
+                    recognizer.triggerModelDownload(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,language(call))
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+                    call.resolve(JSObject())
+                    return@runOnUiThread
+                }
+                if(op=="start" || op=="wake")tts?.stop()
                 call.resolve((host as MainActivity).speech.command(op,language(call),call.getArgs().optBoolean("appHints")))
             } catch(e:Exception){ call.reject("MIC_SERVICE") }
         }
@@ -54,6 +74,11 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
             if(call.getArgs().optBoolean("dismiss")){
                 main.speech.background()
                 main.moveTaskToBack(true)
+            }
+            if(call.getArgs().optBoolean("status")){
+                val selected=android.provider.Settings.Secure.getString(host.contentResolver,"voice_interaction_service")
+                call.resolve(JSObject().apply{put("selected",selected?.substringBefore("/")==host.packageName);put("canDownload",android.os.Build.VERSION.SDK_INT>=33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host))})
+                return@runOnUiThread
             }
             val requested=main.assistRequested
             main.assistRequested=false
@@ -165,7 +190,13 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
     @Command
     fun launch(call: Invoke) {
         val args = call.getArgs()
-        val intent = launchIntent(host,args.optString("target"),args.optString("query"))
+        if(args.optString("target")=="transport"){
+            if(sendMediaKey(host,args.optString("query"))) call.resolve(JSObject())
+            else call.reject("MEDIA_MISSING")
+            return
+        }
+        val intent = (if(args.optString("target")=="player")playbackIntent(args.optString("query"))
+            else launchIntent(host,args.optString("target"),args.optString("query")))
             ?: return call.reject("APP_MISSING")
         host.runOnUiThread {
             try {
@@ -201,13 +232,25 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
 
     private fun read(call: Invoke) {
         val engine = tts
+        if(ready && engine!=null && call.getArgs().optBoolean("listVoices")){
+            val rows=org.json.JSONArray()
+            engine.voices.orEmpty().filter{it.locale.language==language(call).take(2)}.sortedBy{it.name}.forEach {
+                rows.put(org.json.JSONObject().put("id",it.name).put("local",!it.isNetworkConnectionRequired))
+            }
+            call.resolve(JSObject().apply{put("voices",rows)})
+            return
+        }
+        val selected=call.getArgs().optString("voice")
         if (!ready || engine == null || engine.setLanguage(Locale.forLanguageTag(language(call))) < 0 ||
+            (selected.isNotEmpty() && engine.voices.orEmpty().none{it.name==selected && it.locale.language==language(call).take(2) && engine.setVoice(it)==TextToSpeech.SUCCESS}) ||
             engine.speak(call.getArgs().optString("text"), TextToSpeech.QUEUE_FLUSH, null, "tec") == TextToSpeech.ERROR) {
             call.reject("Install a system voice for this language.")
         } else call.resolve(JSObject())
     }
 
     override fun onDestroy(activity: AppCompatActivity) {
+        downloader?.destroy()
+        downloader=null
         tts?.shutdown()
         tts = null
         ready = false
@@ -369,4 +412,30 @@ internal fun launchIntent(host:android.content.Context,target:String,raw:String)
         "settings" -> Intent(android.provider.Settings.ACTION_SETTINGS)
         else -> return null
     }
+}
+
+internal fun sendMediaKey(context: android.content.Context, action:String):Boolean {
+    val key = when(action) {
+        "resume" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+        "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+        "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+        "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+        else -> return false
+    }
+    return runCatching {
+        val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return false
+        for (event in listOf(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.ACTION_UP))
+            audio.dispatchMediaKeyEvent(android.view.KeyEvent(event,key))
+    }.isSuccess
+}
+
+internal fun playbackIntent(name:String):Intent? {
+    val pkg=when(name){
+        "Spotify" -> "com.spotify.music"
+        "YouTube Music" -> "com.google.android.apps.youtube.music"
+        "Zing MP3" -> "com.zing.mp3"
+        else -> return null
+    }
+    return Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+        .setPackage(pkg).putExtra(android.app.SearchManager.QUERY,"")
 }

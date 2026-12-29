@@ -63,6 +63,36 @@ class SpotifyControls : AccessibilityService() {
         return null
     }
 
+    // Only target a visible, labelled video in the top application behind TEC.
+    fun firstVideo():Boolean {
+        if(active!=null || getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked!=false)return false
+        val window=windows.sortedByDescending{it.layer}.firstOrNull{
+            it.type==android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
+                it.root?.packageName?.toString()!=packageName
+        } ?: return false
+        val root=window.root ?: return false
+        val pkg=root.packageName?.toString() ?: return false
+        if(pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return false
+        val duration=Regex("""\b\d{1,2}:\d{2}\b|\b\d+ (?:minutes?|seconds?|phút|giây)\b""")
+        val candidates=nodes(root,pkg).mapNotNull { item ->
+            val text=item.labels().joinToString(" ")
+            if(!duration.containsMatchIn(text))return@mapNotNull null
+            val button=item.clickable(pkg) ?: return@mapNotNull null
+            val label=button.labels().joinToString(" ")
+            if(pkg=="com.android.chrome" && !label.contains("youtube") && !label.contains("video"))return@mapNotNull null
+            if(Regex("sponsored|quảng cáo|advertisement").containsMatchIn(label))return@mapNotNull null
+            val bounds=android.graphics.Rect()
+            button.getBoundsInScreen(bounds)
+            if(bounds.isEmpty)return@mapNotNull null
+            button to bounds
+        }.distinctBy{it.first}.sortedWith(compareBy({it.second.top},{it.second.left}))
+        val best=candidates.firstOrNull() ?: return false
+        if(candidates.drop(1).any{it.second==best.second})return false
+        val node=best.first
+        return node.refresh() && node.windowId==window.id && node.isVisibleToUser && node.isEnabled &&
+            node.packageName?.toString()==pkg && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
     fun interact(call:Invoke,pkg:String,request:org.json.JSONObject,launch:()->Unit,back:()->Unit){
         if(active!=null)return call.reject("SPOTIFY_BUSY")
         active=call

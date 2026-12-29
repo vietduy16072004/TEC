@@ -1,5 +1,7 @@
 mod agent;
 #[cfg(windows)]
+mod floating;
+#[cfg(windows)]
 mod ai;
 #[cfg(target_os = "android")]
 mod android;
@@ -197,10 +199,13 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            floating::panel,
+            floating::transport,
             skills::media,
             skills::library,
             skills::workflow,
             agent::interact,
+            browser::first_visible_video,
             browser::browser_session,
             browser::browser_manage,
             startup::startup,
@@ -215,6 +220,14 @@ pub fn run() {
             link::space,
             cloud::cloud,
         ])
+        .on_window_event(|window,event| {
+            if window.label()=="floating" && matches!(event,tauri::WindowEvent::Destroyed) {
+                capture::release_panel();
+            }
+            if window.label()=="main" && matches!(event,tauri::WindowEvent::Destroyed) {
+                if let Some(panel)=window.get_webview_window("floating"){let _=panel.destroy();}
+            }
+        })
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -279,6 +292,8 @@ pub fn run() {
             }
             app.manage(skills::Library(Mutex::new(dir.join("AppLibrary"))));
             app.manage(shared);
+            #[cfg(windows)]
+            floating::register_shortcut(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

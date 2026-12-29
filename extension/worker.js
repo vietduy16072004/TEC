@@ -185,13 +185,31 @@ async function operate(job) {
       nodes.push(el);
       controls.push({ role, label });
     }
+    if (job.firstVideo) {
+      if (location.origin !== "https://www.youtube.com") throw Error();
+      const candidates = nodes.filter((el,i) => {
+        if (controls[i].role !== "link" || el.hasAttribute("download") ||
+            (el.target && el.target !== "_self") ||
+            el.closest("ytd-ad-slot-renderer,ytd-promoted-video-renderer")) return false;
+        const url = new URL(el.href);
+        return url.origin === location.origin && url.pathname === "/watch" &&
+          /^[\w-]{11}$/.test(url.searchParams.get("v") || "");
+      }).sort((a,b) => {
+        const x=a.getBoundingClientRect(), y=b.getBoundingClientRect();
+        return x.top-y.top || x.left-y.left;
+      });
+      const first = candidates[0], index=nodes.indexOf(first);
+      const choice=controls[index];
+      nodes.length=controls.length=0;
+      if (first) { nodes.push(first); controls.push(choice); }
+    }
     if (document.documentElement.scrollHeight > innerHeight)
       for (const label of ["Scroll up", "Scroll down"]) {
         controls.push({ role: "scroll", label });
         nodes.push(null);
       }
     const scope =
-      location.origin +
+      (job.firstVideo?"first-video|":"") + location.origin +
       "|" +
       performance.timeOrigin +
       "|" +
