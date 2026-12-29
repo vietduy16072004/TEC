@@ -52,8 +52,8 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
             }
             if(call.getArgs().optBoolean("expand"))main.mode(false)
             if(call.getArgs().optBoolean("dismiss")){
+                main.speech.background()
                 main.moveTaskToBack(true)
-                main.mode(false)
             }
             val requested=main.assistRequested
             main.assistRequested=false
@@ -193,6 +193,7 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
         host.runOnUiThread {
             try {
                 val main=host as MainActivity
+                if(main.compact) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val before=main.pauseCount
                 host.startActivity(intent)
                 if(args.optString("target")!="app" || main.isInMultiWindowMode){
