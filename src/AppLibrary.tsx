@@ -10,9 +10,9 @@ type Row = {
 };
 import { LibraryIcon } from "./LibraryIcon";
 
-import {profileFor,aliasKey,aliasEnabled} from "./transcript";
+import {profileFor,aliasKey,aliasEnabled,customAliases,saveAlias,removeAlias} from "./transcript";
 
-function Controls({row,vi,connected,run}:{row:Row;vi:boolean;connected:boolean;run:(line:string,edit:boolean)=>void}){
+function Controls({row,vi,connected,run,installed,changed}:{installed:string[];changed:()=>void;row:Row;vi:boolean;connected:boolean;run:(line:string,edit:boolean)=>void}){
   const profile=profileFor(row.name);
   const [,refresh]=useState(0);
   const t=(a:string,b:string)=>vi?a:b;
@@ -40,16 +40,25 @@ function Controls({row,vi,connected,run}:{row:Row;vi:boolean;connected:boolean;r
     );
   }
   const learned=Object.keys(row.steps);
-  const aliases=profile?.aliases??[];
+  const [phrase,type]=useState(""), [error,report]=useState("");
+  const custom=customAliases(row.name);
+  const aliases=[...(profile?.aliases??[]),...custom];
+  function add(){
+    try{
+      const reason=saveAlias(row.name,phrase,installed);
+      if(reason)return report(reason==="invalid"?t("Nhập tên gọi ngắn, không kèm lệnh mở.","Enter a short name without the launch command."):t("Tên này đã được dùng.","This name is already in use."));
+      type("");report("");changed();
+    }catch{report(t("Không thể lưu tên gọi.","Could not save this name."))}
+  }
   const shortcut=profile?.names[0]==="Apexbolt Communications";
   const enabled=aliases.filter(aliasEnabled).length;
   const stats=[shortcut?"AB":"",actions.length?t(actions.length+" lệnh có sẵn",actions.length+" built-in commands"):"",
     learned.length?t(learned.length+" đã học",learned.length+" learned"):"",
     row.flows?.length?t(row.flows.length+" quy trình",row.flows.length+" workflows"):"",
     aliases.length?t(enabled+"/"+aliases.length+" cách gọi",enabled+"/"+aliases.length+" aliases"):""].filter(Boolean);
-  if(!actions.length && !learned.length)return <small>{stats.join(" · ")||t("Chưa học thao tác","No learned actions yet")}</small>;
+
   return <details className="app-controls">
-    <summary>{stats.join(" · ")}</summary>
+    <summary>{stats.join(" · ")||t("Thêm cách gọi","Add voice alias")}</summary>
     {actions.length>0 && <div className="saved">{actions.map(([label,line,edit])=>
       <button type="button" key={label} disabled={connected} title={line} onClick={()=>run(line,!!edit)}>{label}</button>)}</div>}
     {connected && actions.length>0 && <small>{t("Chọn thiết bị này để chạy lệnh.","Select this device to run commands.")}</small>}
@@ -59,6 +68,17 @@ function Controls({row,vi,connected,run}:{row:Row;vi:boolean;connected:boolean;r
       <div className="saved">{aliases.map(alias=><button type="button" key={alias} aria-pressed={aliasEnabled(alias)}
         onClick={()=>{localStorage.setItem(aliasKey(alias),aliasEnabled(alias)?"1":"0");refresh(n=>n+1)}}>{aliasEnabled(alias)?"✓ ":""}{alias}</button>)}</div>
     </>}
+    <form className="alias-editor" onSubmit={e=>{e.preventDefault();add()}}>
+      <label>{t("Cách gọi riêng","Custom voice alias")}
+        <input maxLength={64} value={phrase} placeholder={t("Ví dụ: tin nhắn","e.g. my messages")} onChange={e=>{type(e.target.value);report("")}}/>
+      </label>
+      <button type="submit" disabled={!phrase.trim()}>{t("Thêm","Add")}</button>
+    </form>
+    {error && <small role="alert">{error}</small>}
+    {custom.map(a=><div className="saved" key={a}>
+      <small>{t("Mở ","Open ")+a}</small>
+      <button type="button" onClick={()=>{removeAlias(row.name,a);changed()}}>{t("Xóa","Remove")}</button>
+    </div>)}
   </details>;
 }
 
@@ -119,15 +139,16 @@ export function AppLibrary({
     }
   }
   useEffect(() => {
+    void loadIcons().then(setIcons);
     void load();
   }, []);
   return (
-    <details className="skills panel" onToggle={e=>{if(e.currentTarget.open)void loadIcons().then(setIcons)}}>
-      <summary>
+    <div className="skills panel">
+      <div className="library-count">
         <Library size={19} />
-        {vi ? "Thư viện ứng dụng và website" : "App & website library"}{" "}
+        {vi?"Tổng số mục":"Total entries"}
         <small>{all.length}</small>
-      </summary>
+      </div>
       <p>
         {vi
           ? "Bật để ưu tiên dùng lại thao tác. Khi tắt, TEC phân tích lại và vẫn cập nhật mẫu sau mỗi lần thành công."
@@ -158,7 +179,7 @@ export function AppLibrary({
         const group = all.filter(
           (row) =>
             row.name.startsWith("https://") === site &&
-            [row.name,...(profileFor(row.name)?.aliases??[]),...(profileFor(row.name)?.names[0]==="Apexbolt Communications"?["AB"]:[])].some(s=>s.toLowerCase().includes(filter.trim().toLowerCase())),
+            [row.name,...customAliases(row.name),...(profileFor(row.name)?.aliases??[]),...(profileFor(row.name)?.names[0]==="Apexbolt Communications"?["AB"]:[])].some(s=>s.toLowerCase().includes(filter.trim().toLowerCase())),
         );
         return (
           <section key={String(site)}>
@@ -174,7 +195,7 @@ export function AppLibrary({
                   <LibraryIcon name={row.name} icon={Object.hasOwn(icons,row.name)?icons[row.name]:undefined}/>
                   <span>
                     {site ? row.name.slice(8) : row.name}
-                    <Controls row={row} vi={vi} connected={connected} run={run}/>
+                    <Controls installed={installed} changed={()=>set(rows=>[...rows])} row={row} vi={vi} connected={connected} run={run}/>
                     {row.flows?.map((flow) => (
                       <div className="saved" key={JSON.stringify(flow)}>
                         <button
@@ -221,6 +242,6 @@ export function AppLibrary({
           </section>
         );
       })}
-    </details>
+    </div>
   );
 }

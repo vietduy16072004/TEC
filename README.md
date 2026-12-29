@@ -6,9 +6,9 @@
 
 Use English or Vietnamese to launch apps, control music and work with visible controls on a phone or PC. Try a typed command first. Voice input, device pairing, browser access and cloud AI are optional.
 
-[Download TEC 3.9.8](https://github.com/vietduy16072004/TEC/releases/tag/v3.9.8) · [Control guide](V3.md) · [Media examples](V2.md) · [APK verification](https://github.com/vietduy16072004/TEC/actions/workflows/android.yml)
+[Download TEC 3.10.0](https://github.com/vietduy16072004/TEC/releases/tag/v3.10.0) · [Control guide](V3.md) · [Media examples](V2.md) · [APK verification](https://github.com/vietduy16072004/TEC/actions/workflows/android.yml)
 
-## Install the 3.9.8 sandbox preview
+## Install the 3.10.0 sandbox preview
 
 Run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the SHA-256 value beside the download on GitHub. These are evaluation builds. Back up local data before upgrading.
 
@@ -38,6 +38,14 @@ Choose **EN** or **VI**. Tap the microphone and press **↑** once to send. TEC 
 
 In **Settings → App & website library**, expand a supported app to review built-in commands, manage voice aliases and inspect learned actions. Spotify offers up to ten desktop shortcuts including play, pause, previous, next and five-second seeking. Availability depends on the player and platform. The library filters out selected shortcuts and utilities while preserving installed apps and saved workflows.
 
+### Personal voice aliases
+
+Open **Settings → App & website library** to browse or search a dedicated page. Expand an app or saved website and enter a short phrase, for example `my messages`. Say `Open my messages` or `Mở my messages`. Tap an alias to disable it or remove a custom phrase. Aliases stay on this device and exact installed names take priority.
+
+### Managing history
+
+Use the checkboxes in **History** to select individual commands or select the visible results. Deselect any row before confirming deletion. **Clear history** covers the entire history including older and filtered entries. Deletions follow the existing revision and sharing rules. Notes are separate.
+
 ## App and website controls
 
 TEC reads available controls using Windows UI Automation, Android Accessibility or the paired browser extension. Review the target before acting. Auto-run handles up to eight navigation steps. Check the result in the target app, especially if the layout changes. See the [control guide](V3.md) for saved navigation, OCR and optional Vision.
@@ -47,6 +55,10 @@ Local scanning works without an API key. Sending a Vision request shares the pro
 ## Android preview
 
 Download the APK from GitHub Releases. The debug build uses the sandbox package `com.vietduy.tec.sandbox` and is intended for testing. Updates require a matching signing identity.
+
+If you choose TEC as your default digital assistant, Android’s assistant shortcut opens a compact command panel over the current screen. Tap the microphone or type, expand with the TEC logo or dismiss with Back. The exact shortcut depends on the device. Back also returns from the library to Settings and then to the previous page.
+
+Launching apps does not require Accessibility. If Android blocks the optional service, review the [Android restricted settings guidance](https://support.google.com/android/answer/12623953) first. Only if you trust the build, open the TEC app info menu, choose **Allow restricted settings** if available, then return to Accessibility to enable the service. Device policies may prevent changes.
 
 For Spotify, sign in to the official Android app. Open **TEC → Settings → App and web controls**. The optional Android Accessibility service can read window contents. On request it can read labels, tap controls and fill fields in the selected app or site. Turn the service off in Android Accessibility settings at any time. Launching apps does not require this permission.
 
@@ -62,7 +74,7 @@ Use PowerShell 7.4+, Docker Desktop with Linux containers, Node.js and the Windo
 
 ### Connect a phone over Wi-Fi
 
-1. Install the 3.9.8 sandbox APK over the previous sandbox build. Keep the Windows sandbox and Docker running on the same trusted Wi-Fi network as your phone. Use the language menu to switch the interface and voice input together.
+1. Install the 3.10.0 sandbox APK over the previous sandbox build. Keep the Windows sandbox and Docker running on the same trusted Wi-Fi network as your phone. Use the language menu to switch the interface and voice input together.
 2. On Windows, open **TEC Cloud → Space → Local server**, enable **Allow LAN connections**, select the Wi-Fi IPv4 address and create a QR code. Invitations expire after three minutes, one use or five attempts.
 3. On Android, choose **TEC Cloud → Space → Scan QR code** and allow network and camera access when prompted. Alternatively choose **Discover servers** or **Enter manually**. Use the IP, server ID and pairing code from the PC. Signing into the same account and unlocking a Space are separate steps.
 4. The Windows app authenticates the device and forwards encrypted requests to Docker over loopback. The phone remembers the PC public key and tries mDNS after an IP change. If multicast is blocked, use a new QR code. Android uses foreground polling for Cloud notifications in the sandbox. Direct Space pairing and its permissions remain separate.

@@ -57,6 +57,7 @@ import { website, commandLine } from "./commands";
 import { BrowserSettings } from "./BrowserSettings";
 import { TaskPanel } from "./TaskPanel";
 import { task, type Task } from "./tasks";
+import { Library } from "lucide-react";
 import { AppLibrary } from "./AppLibrary";
 const native = isTauri();
 const android = /Android/i.test(navigator.userAgent);
@@ -126,8 +127,30 @@ function App() {
       working(false);
     }
   }
+  const [selected, selectHistory] = useState<number[]>([]);
+  const [deletion, confirmHistory] = useState<"all"|"selected">();
+  const [deleting, deletingHistory] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [access, setAccess] = useState<boolean>();
+  async function deleteHistory(){
+    if(!deletion || deleting)return;
+    const all=deletion==="all";
+    deletingHistory(true);
+    try {
+      const next=native ? await invoke<Entry[]>("records",all ? {kind:"history",clearHistory:true} : {kind:"history",historyIds:selected})
+        : (await entries("history")).filter(e=>!all && !selected.includes(e.id));
+      if(!native)localStorage.setItem("history",JSON.stringify(next));
+      show(next);
+      selectHistory([]);
+      confirmHistory(undefined);
+      ask(undefined);
+    } catch(e){warn(String(e))}
+    finally{deletingHistory(false)}
+  }
   const [confirm, ask] = useState<number>();
   const [apps, choose] = useState(false);
+  const libraryTitle=vi?"Thư viện ứng dụng và website":"App & website library";
+  const trail=useRef<string[]>([]);
   const assistant = page === "Assistant";
   function focus() {
     requestAnimationFrame(() => input.current?.focus());
@@ -188,8 +211,11 @@ function App() {
       current = false;
     };
   }, [page, link.stamp, link.info?.online && Math.floor(Date.now() / 6000)]);
-  function change(p: string) {
-    if (!idle) return;
+  function change(p: string, back=false) {
+    if (!idle || deleting) return;
+    if(compact && p!=="Assistant"){setCompact(false);void mobileAction("assistant",{expand:true})}
+    selectHistory([]);
+    confirmHistory(undefined);
     warn("");
     say("");
     choose(false);
@@ -197,6 +223,8 @@ function App() {
     filter("");
     show([]);
     showSentVoice("");
+    if(p==="Assistant")trail.current=[];
+    else if(!back && p!==page && page!=="Welcome")trail.current.push(page);
     go(p);
   }
   function draft(value: string) {
@@ -245,10 +273,15 @@ function App() {
     if (!android || !native) return;
     const handle = async () => {
       if (document.hidden) return;
-      const r = await mobileAction<{ requested: boolean }>("assistant").catch(
+      void mobileAction<{enabled:boolean}>("spotify",{action:"status"}).then(s=>setAccess(s.enabled)).catch(()=>setAccess(undefined));
+      const r = await mobileAction<{ requested: boolean; compact?:boolean }>("assistant").catch(
         () => null,
       );
+      if(r)setCompact(!!r.compact);
       if (r?.requested) {
+        setTask(undefined);
+        showSentVoice("");
+        trail.current=[];
         go("Assistant");
 
         choose(false);
@@ -261,9 +294,11 @@ function App() {
       }
     };
     void handle();
+    window.addEventListener("tec-assist", handle);
     window.addEventListener("focus", handle);
     document.addEventListener("visibilitychange", handle);
     return () => {
+      window.removeEventListener("tec-assist", handle);
       window.removeEventListener("focus", handle);
       document.removeEventListener("visibilitychange", handle);
     };
@@ -384,20 +419,28 @@ function App() {
     if (submitted) await run(undefined, submitted);
   }
   useEffect(() => {
+    const back=()=>{
+      if(recording) void microphone(true);
+      else if(apps) choose(false);
+      else if(activeTask)setTask(undefined);
+      else if(deletion && !deleting)confirmHistory(undefined);
+      else if(confirm!==undefined)ask(undefined);
+      else if(selected.length)selectHistory([]);
+      else if(!assistant && page!=="Welcome"){
+        if(idle && !deleting)change(trail.current.pop()??"Assistant",true);
+      } else if(android)void mobileAction("assistant",{dismiss:true});
+      else say("");
+    };
+    window.addEventListener("tec-back",back);
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.code === "Space" && assistant && !e.repeat) {
         e.preventDefault();
         document.getElementById("mic")?.click();
       }
-      if (e.key === "Escape") {
-        if (recording) void microphone(true);
-        else if (apps) choose(false);
-        else if (!assistant) change("Assistant");
-        else say("");
-      }
+      if(e.key==="Escape")back();
     };
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    return () => {window.removeEventListener("keydown", key);window.removeEventListener("tec-back",back)};
   });
   const [windowChoices, setWindowChoices] = useState<
     { key: string; title: string }[]
@@ -686,7 +729,9 @@ function App() {
     } catch (e) {
       const code = String(e);
       reply(
-        code.includes("MEDIA_ACCESS")
+        code.includes("APP_NOT_FOREGROUND")
+          ? vi?"Android chưa chuyển ứng dụng. Hãy thử mở từ màn hình chính và kiểm tra khóa ứng dụng.":"Android did not switch apps. Try the launcher and check app lock."
+          : code.includes("MEDIA_ACCESS")
           ? vi
             ? "Hãy bật TEC trong Trợ năng để điều khiển media."
             : "Enable TEC in Accessibility for media controls."
@@ -727,7 +772,7 @@ function App() {
           : tr("How can I help?");
   return (
     <Locale.Provider value={lang}>
-      <div className={dark ? "shell dark" : "shell light"}>
+      <div className={(dark ? "shell dark" : "shell light")+(compact && assistant?" compact-assist":"")}>
         <header>
           <button
             className="logo"
@@ -830,9 +875,13 @@ function App() {
           </article>
         ) : assistant ? (
           <main>
+            {compact && <div className="assist-bar">
+              <button onClick={()=>{setCompact(false);void mobileAction("assistant",{expand:true})}} aria-label={vi?"Mở TEC":"Open TEC"}><img src="/logo.svg" width="68" alt="TEC"/><ArrowUpRight size={16}/></button>
+              <button aria-label={tr("Close")} onClick={()=>mobileAction("assistant",{dismiss:true})}><X/></button>
+            </div>}
             <section className="hero">
               <div className="orb">
-                <Orb dark={dark} level={level} active={recording} />
+                {!compact && <Orb dark={dark} level={level} active={recording} />}
               </div>
               <h1>{tr(title)}</h1>
               <div className="subtitle" role="status">
@@ -1095,9 +1144,9 @@ function App() {
             </div>
           </main>
         ) : (
-          <article>
+          <article key={page}>
             <div className="heading">
-              <h2>{tr(page)}</h2>
+              <h2>{page==="Library"?libraryTitle:tr(page)}</h2>
               {page === "Notes" ? (
                 <button
                   className="primary"
@@ -1108,13 +1157,27 @@ function App() {
                   {tr("New note")}
                 </button>
               ) : (
-                <button title={tr("Close")} onClick={() => change("Assistant")}>
+                <button title={tr("Close")} onClick={() => change(page==="Library"?(trail.current.pop()??"Settings"):"Assistant",true)}>
                   <X />
                 </button>
               )}
             </div>
             {problem && <p role="alert">{tr(problem)}</p>}
-            {page === "Intelligence" ? (
+            {page === "Library" ? (
+                <AppLibrary
+                  vi={vi}
+                  connected={pc}
+                  run={(line,edit)=>{
+                    change("Assistant");
+                    if(edit){write(line);requestAnimationFrame(()=>input.current?.focus());}
+                    else void run(undefined,line);
+                  }}
+                  replay={(name, goals) => {
+                    change("Assistant");
+                    setTask({ name, goals });
+                  }}
+                />
+            ) : page === "Intelligence" ? (
               <Intelligence
                 text={text}
                 write={write}
@@ -1150,19 +1213,10 @@ function App() {
                   </span>
                   <ArrowUpRight size={16} />
                 </button>
-                <AppLibrary
-                  vi={vi}
-                  connected={pc}
-                  run={(line,edit)=>{
-                    change("Assistant");
-                    if(edit){write(line);requestAnimationFrame(()=>input.current?.focus());}
-                    else void run(undefined,line);
-                  }}
-                  replay={(name, goals) => {
-                    change("Assistant");
-                    setTask({ name, goals });
-                  }}
-                />
+                <button className="cloud-entry library-link" onClick={()=>change("Library")}>
+                  <Library size={20}/><span>{libraryTitle}<small>{vi?"Cách gọi, lệnh và thao tác đã học":"Voice aliases, commands and learned actions"}</small></span>
+                  <ArrowUpRight size={16}/>
+                </button>
                 {android ? (
                   <section className="panel">
                     <div>
@@ -1216,6 +1270,14 @@ function App() {
                         {vi ? "Mở" : "Open"}
                         <ArrowUpRight />
                       </button>
+                    </div>
+                    <div>
+                      <span role="status">{access===true ? (vi?"Trợ năng đã bật":"Accessibility enabled") :
+                        access===false ? (vi?"TEC chưa được cấp quyền hoặc Trợ năng đang tắt":"Access not granted or Accessibility is off") :
+                        (vi?"Chưa xác định trạng thái Trợ năng":"Accessibility status unavailable")}
+                        {access!==true && <small>{vi?"Mở ứng dụng không cần Trợ năng. Nếu Android từ chối và bạn tin tưởng TEC, vào Thông tin ứng dụng → ⋮ → Cho phép cài đặt bị hạn chế (nếu có), rồi bật TEC trong Trợ năng.":"Launching apps needs no Accessibility access. If Android denies access and you trust TEC, open App info → ⋮ → Allow restricted settings if available, then enable TEC in Accessibility."}</small>}
+                      </span>
+                      {access!==true && <button className="link" onClick={()=>mobileAction("permissions").catch(e=>warn(notice(e,vi)))}>{vi?"Thông tin ứng dụng":"App info"}</button>}
                     </div>
                     <div>
                       <Mic />
@@ -1430,6 +1492,22 @@ function App() {
                   />
                 </label>
                 {status && <p>{tr(status)}</p>}
+                {page==="History" && list.length>0 && <div className="history-tools">
+                  {deletion ? <>
+                    <strong role="alert">{deletion==="all"
+                      ? vi?"Xóa toàn bộ lịch sử, kể cả các mục ngoài kết quả tìm kiếm?":"Delete all history, including entries outside these results?"
+                      : vi?"Xóa "+selected.length+" mục đã chọn?":"Delete "+selected.length+" selected entries?"}</strong>
+                    <button disabled={deleting} onClick={()=>confirmHistory(undefined)}>{tr("Cancel")}</button>
+                    <button className="danger" disabled={deleting} onClick={deleteHistory}>{tr("Delete")}</button>
+                  </> : <>
+                    {rows.length>0 && <button onClick={()=>selectHistory([...new Set([...selected,...rows.filter(e=>!e.deleted).map(e=>e.id)])])}>{vi?"Chọn mục hiển thị":"Select visible"}</button>}
+                    {selected.length>0 && <>
+                      <button onClick={()=>selectHistory([])}>{vi?"Bỏ chọn":"Deselect all"}</button>
+                      <button className="danger" onClick={()=>confirmHistory("selected")}>{tr("Delete")} ({selected.length})</button>
+                    </>}
+                    <button className="danger" onClick={()=>confirmHistory("all")}>{vi?"Xóa toàn bộ lịch sử":"Clear history"}</button>
+                  </>}
+                </div>}
                 {page === "Notes" &&
                 note !== null &&
                 !rows.length ? null : rows.length === 0 ? (
@@ -1459,6 +1537,9 @@ function App() {
                   <section className="panel entries">
                     {rows.map((e) => (
                       <div key={e.id}>
+                        {page==="History" && !e.deleted && <input type="checkbox" className="history-check"
+                          disabled={!!deletion} aria-label={(vi?"Chọn ":"Select ")+e.body} checked={selected.includes(e.id)}
+                          onChange={()=>{ask(undefined);selectHistory(ids=>ids.includes(e.id)?ids.filter(id=>id!==e.id):[...ids,e.id])}}/>}
                         <span>
                           {e.deleted ? tr("Deleted") : e.body}
                           <small>
@@ -1501,7 +1582,7 @@ function App() {
                             </button>
                             <button
                               title={tr("Delete")}
-                              onClick={() => ask(e.id)}
+                              disabled={!!deletion} onClick={() => {selectHistory([]);ask(e.id)}}
                             >
                               <Trash2 />
                             </button>

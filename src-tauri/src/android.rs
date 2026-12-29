@@ -9,7 +9,12 @@ pub async fn launch(
     query: String,
 ) -> Result<(), String> {
     let query = if target == "app" {
-        crate::catalog::resolve(&crate::catalog::android_list(&handle).await?, &query)?
+        let apps = crate::catalog::android_list(&handle).await?;
+        let messenger = apps.iter().find(|app| app.id.starts_with("com.facebook.orca/"));
+        match (query.trim().eq_ignore_ascii_case("Messenger"), messenger) {
+            (true, Some(app)) => app.id.clone(),
+            _ => crate::catalog::resolve(&apps, &query)?,
+        }
     } else {
         query
     };

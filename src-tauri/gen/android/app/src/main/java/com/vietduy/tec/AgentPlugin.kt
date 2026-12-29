@@ -50,9 +50,14 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                     catch(e:Exception){call.reject("Open Android settings → Default apps");return@runOnUiThread}
                 }
             }
+            if(call.getArgs().optBoolean("expand"))main.mode(false)
+            if(call.getArgs().optBoolean("dismiss")){
+                main.moveTaskToBack(true)
+                main.mode(false)
+            }
             val requested=main.assistRequested
             main.assistRequested=false
-            call.resolve(JSObject().apply{put("requested",requested)})
+            call.resolve(JSObject().apply{put("requested",requested);put("compact",main.compact)})
         }
     }
     @Command
@@ -60,6 +65,10 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
         val args = call.getArgs()
         host.runOnUiThread {
             try {
+                if (args.optString("action") == "status") {
+                    call.resolve(JSObject().apply { put("enabled",SpotifyControls.connected != null) })
+                    return@runOnUiThread
+                }
                 if (args.optString("action") == "settings") {
                     host.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     call.resolve(JSObject())
@@ -163,7 +172,11 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
             "app" -> {
                 val match=launchers().find{component(it).flattenToString()==args.optString("query")}
                     ?: return call.reject("APP_MISSING")
-                Intent.makeMainActivity(component(match))
+                // Use launcher task semantics and refresh Messenger's launcher alias.
+                val pkg=match.activityInfo.packageName
+                val launcher=if(pkg=="com.facebook.orca") host.packageManager.getLaunchIntentForPackage(pkg) else null
+                (launcher ?: Intent.makeMainActivity(component(match)))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             }
             "site" -> {
                 val site=Uri.parse(args.optString("query"))
@@ -179,8 +192,17 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
         }
         host.runOnUiThread {
             try {
+                val main=host as MainActivity
+                val before=main.pauseCount
                 host.startActivity(intent)
-                call.resolve(JSObject())
+                if(args.optString("target")!="app" || main.isInMultiWindowMode){
+                    call.resolve(JSObject())
+                } else {
+                    main.window.decorView.postDelayed({
+                        if(main.pauseCount==before && main.hasWindowFocus()) call.reject("APP_NOT_FOREGROUND")
+                        else call.resolve(JSObject())
+                    },1200)
+                }
             } catch (e: Exception) {
                 call.reject("No compatible app is installed for this action.", e)
             }

@@ -73,6 +73,52 @@ pub fn append(db: &Connection, c: &Change) -> Result<()> {
  }}
     Ok(())
 }
+// Write syncable deletions in one transaction, including history beyond the UI limit.
+pub fn delete_history(db: &Connection, ids: Option<Vec<i64>>) -> Result<()> {
+    let tx = db.unchecked_transaction()?;
+    let origin = pref(&tx, "device")?;
+    let mut selected = ids.map(|v| v.into_iter().collect::<std::collections::HashSet<_>>());
+    let mut groups = std::collections::BTreeMap::<String, (Vec<String>, bool)>::new();
+    {
+        let mut stmt = tx.prepare("SELECT seq, object, eid, body IS NOT NULL FROM changes
+            WHERE kind='history' AND eid NOT IN (SELECT eid FROM superseded)")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let live = row.get::<_, bool>(3)?;
+            if let Some(set) = selected.as_mut() {
+                if !live || !set.remove(&row.get::<_, i64>(0)?) { continue; }
+            }
+            let group = groups.entry(row.get(1)?).or_default();
+            group.0.push(row.get(2)?);
+            group.1 |= live;
+        }
+    }
+    ensure!(selected.is_none_or(|s| s.is_empty()), "History changed. Refresh and retry.");
+    for (object, (parents, live)) in groups {
+        if live {
+            append(&tx, &Change { eid: id(), object, kind: "history".into(), body: None,
+                created: crate::link::now(), origin: origin.clone(), parents })?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+#[test]
+fn history_batch_preserves_notes_and_clears_beyond_first_page() {
+    let db = Connection::open_in_memory().unwrap();
+    init(&db).unwrap();
+    records(&db, "note", Some("keep".into()), None, None, false).unwrap();
+    for n in 0..105 { records(&db, "history", Some(n.to_string()), None, None, false).unwrap(); }
+    assert!(delete_history(&db, Some(vec![1,2])).is_err());
+    delete_history(&db, Some(vec![2,3])).unwrap();
+    let count = || db.query_row("SELECT count(*) FROM changes WHERE kind='history' AND body IS NOT NULL AND eid NOT IN (SELECT eid FROM superseded)", [], |r| r.get::<_,i64>(0)).unwrap();
+    assert_eq!(count(),103);
+    delete_history(&db,None).unwrap();
+    assert_eq!(count(),0);
+    assert_eq!(records(&db,"note",None,None,None,false).unwrap()[0]["body"],"keep");
+}
+
 pub fn records(
     db: &Connection,
     kind: &str,
