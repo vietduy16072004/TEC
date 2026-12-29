@@ -130,7 +130,8 @@ function App() {
   const [selected, selectHistory] = useState<number[]>([]);
   const [deletion, confirmHistory] = useState<"all"|"selected">();
   const [deleting, deletingHistory] = useState(false);
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useState<boolean | undefined>(android && native ? undefined : false);
+  const [listenOnOpen, armMic] = useState(false);
   const [access, setAccess] = useState<boolean>();
   async function deleteHistory(){
     if(!deletion || deleting)return;
@@ -277,7 +278,7 @@ function App() {
       const r = await mobileAction<{ requested: boolean; compact?:boolean }>("assistant").catch(
         () => null,
       );
-      if(r)setCompact(!!r.compact);
+      setCompact(current => r ? !!r.compact : current ?? false);
       if (r?.requested) {
         setTask(undefined);
         showSentVoice("");
@@ -286,11 +287,9 @@ function App() {
 
         choose(false);
         target(false);
-        say(
-          document.documentElement.lang === "vi"
-            ? "Nhấn micrô để nói hoặc nhập lệnh."
-            : "Tap the microphone or type a command.",
-        );
+        write("");
+        say("");
+        armMic(true);
       }
     };
     void handle();
@@ -327,6 +326,12 @@ function App() {
       live = false;
     };
   }, [apps, pc]);
+  // Consume each system invocation once, after the local target and composer reset.
+  useEffect(() => {
+    if (!listenOnOpen) return;
+    armMic(false);
+    if (compact && assistant && idle && !document.hidden) void microphone();
+  }, [listenOnOpen, compact, assistant, idle]);
   async function microphone(cancel = false) {
     if (activeTask) return;
     if (stop.current) {
@@ -420,7 +425,10 @@ function App() {
   }
   useEffect(() => {
     const back=()=>{
-      if(recording) void microphone(true);
+      if(compact && !activeTask) {
+        if(recording) void microphone(true);
+        void mobileAction("assistant",{dismiss:true});
+      } else if(recording) void microphone(true);
       else if(apps) choose(false);
       else if(activeTask)setTask(undefined);
       else if(deletion && !deleting)confirmHistory(undefined);
@@ -770,6 +778,8 @@ function App() {
         : vi
           ? "Tôi có thể giúp gì?"
           : tr("How can I help?");
+  // Avoid flashing the full interface inside a newly created assistant window.
+  if (compact === undefined) return null;
   return (
     <Locale.Provider value={lang}>
       <div className={(dark ? "shell dark" : "shell light")+(compact && assistant?" compact-assist":"")}>
@@ -877,7 +887,7 @@ function App() {
           <main>
             {compact && <div className="assist-bar">
               <button onClick={()=>{setCompact(false);void mobileAction("assistant",{expand:true})}} aria-label={vi?"Mở TEC":"Open TEC"}><img src="/logo.svg" width="68" alt="TEC"/><ArrowUpRight size={16}/></button>
-              <button aria-label={tr("Close")} onClick={()=>mobileAction("assistant",{dismiss:true})}><X/></button>
+              <button className="page-close" aria-label={tr("Close")} onClick={()=>{if(recording) void microphone(true);void mobileAction("assistant",{dismiss:true})}}><X/></button>
             </div>}
             <section className="hero">
               <div className="orb">
@@ -1032,7 +1042,7 @@ function App() {
                     }}
                   />
                 )}
-                {idle && (
+                {idle && !compact && (
                   <button
                     className="ai-open"
                     title={tr("Ask AI, analyze, summarize or draft")}
@@ -1157,7 +1167,7 @@ function App() {
                   {tr("New note")}
                 </button>
               ) : (
-                <button title={tr("Close")} onClick={() => change(page==="Library"?(trail.current.pop()??"Settings"):"Assistant",true)}>
+                <button className="page-close" aria-label={tr("Close")} title={tr("Close")} onClick={() => change(page==="Library"?(trail.current.pop()??"Settings"):"Assistant",true)}>
                   <X />
                 </button>
               )}
@@ -1221,7 +1231,7 @@ function App() {
                   <section className="panel">
                     <div>
                       <span>{vi?"Gợi ý tên ứng dụng đã cài":"Installed app hints"}<small>{vi?"Chia sẻ tên ứng dụng với dịch vụ giọng nói Android nếu được hỗ trợ. Dịch vụ có thể dùng mạng.":"Share app names with supported Android speech services. They may use the network."}</small></span>
-                      <button className="toggle" role="switch" aria-label={vi?"Gợi ý ứng dụng":"App hints"} aria-checked={appHints} onClick={()=>{localStorage.appHints=String(!appHints); hints(!appHints)}}/>
+                      <button className="toggle" role="switch" aria-label={vi?"Gợi ý ứng dụng":"App hints"} aria-checked={appHints} onClick={()=>{localStorage.appHints=String(!appHints); hints(!appHints)}}><i /></button>
                     </div>
                     <div>
                       <AudioLines />
@@ -1492,7 +1502,7 @@ function App() {
                   />
                 </label>
                 {status && <p>{tr(status)}</p>}
-                {page==="History" && list.length>0 && <div className="history-tools">
+                {page==="History" && selected.length>0 && <div className="history-tools">
                   {deletion ? <>
                     <strong role="alert">{deletion==="all"
                       ? vi?"Xóa toàn bộ lịch sử, kể cả các mục ngoài kết quả tìm kiếm?":"Delete all history, including entries outside these results?"
