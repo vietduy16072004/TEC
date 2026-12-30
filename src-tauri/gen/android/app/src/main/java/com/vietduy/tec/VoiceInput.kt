@@ -43,7 +43,7 @@ class InlineSpeech(private val host:android.content.Context) {
     private fun processing(){
         phase="processing"
         handler.removeCallbacks(deadline)
-        handler.postDelayed(deadline,if(host is MainActivity) 8000L else 3000L)
+        handler.postDelayed(deadline,if(transcript.isNotBlank()) 1300L else if(host is MainActivity) 8000L else 3000L)
     }
     private var test:Any?=null
     private fun release(){

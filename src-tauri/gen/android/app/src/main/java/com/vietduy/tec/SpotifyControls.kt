@@ -73,10 +73,36 @@ class SpotifyControls : AccessibilityService() {
     }
 
     // Read the foreground app after the assistant window yields focus.
-    fun selectVisible(chat:Boolean,requested:String,position:Int,contact:String,
+    private fun selectionPackage(chat:Boolean, app:String):String? = when {
+        !chat && app=="youtube" -> "com.google.android.youtube"
+        chat && app=="messenger" -> "com.facebook.orca"
+        chat && app=="zalo" -> "com.zing.zalo"
+        chat && app=="ab" -> apexPackages().singleOrNull()
+        else -> null
+    }
+    fun selectionIntent(chat:Boolean, app:String)=selectionPackage(chat,app)?.let {
+        pkg ->
+        val launcher=launcherApps(this).firstOrNull{it.activityInfo.packageName==pkg}
+        launcher?.let{android.content.Intent.makeMainActivity(launcherComponent(it))}
+            ?: packageManager.getLaunchIntentForPackage(pkg)
+    }
+
+    fun selectVisible(chat:Boolean,requested:String,position:Int,contact:String,launch:Boolean,
                       valid:()->Boolean,done:(Boolean)->Unit){
         val guard=getSystemService(android.app.KeyguardManager::class.java)
+        val expected=selectionPackage(chat,requested)
+        if((launch || requested.isNotEmpty()) && expected==null)return done(false)
+        val wanted=VisibleContent.key(contact)
+        if(contact.isNotBlank() && wanted.isBlank())return done(false)
         val seen=mutableSetOf<String>()
+        val candidates=mutableMapOf<String,Int>()
+        var returning:String?=null
+        var rewind=chat
+        var previous:List<String>?=null
+        var steps=0
+        val expires=SystemClock.elapsedRealtime()+18000
+        val backward=AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val forward=AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         var originalWindow:Int?=null
         var pages=0
         var retries=0
@@ -93,44 +119,84 @@ class SpotifyControls : AccessibilityService() {
             if(!allowed())return
             val result=runCatching{
                 val root=foreground() ?: return@runCatching "retry"
-                if(originalWindow==null)originalWindow=root.windowId
-                if(root.windowId!=originalWindow)return@runCatching "missing"
                 val pkg=root.packageName?.toString()?:return@runCatching "retry"
-                val messenger=pkg=="com.facebook.orca"
+                if(originalWindow!=null && originalWindow!=root.windowId)return@runCatching "missing"
+                if(expected!=null && expected!=pkg)
+                    return@runCatching if(launch && originalWindow==null)"retry" else "missing"
                 if(chat){
-                    if(!messenger && pkg !in apexPackages())return@runCatching "missing"
-                    if(requested.isNotEmpty() && requested!=(if(messenger)"messenger" else "ab"))return@runCatching "missing"
+                    if(pkg!="com.facebook.orca" && pkg!="com.zing.zalo" && pkg !in apexPackages())return@runCatching "missing"
                 }else if(pkg!="com.android.chrome" && pkg!="com.google.android.youtube")return@runCatching "missing"
                 val visible=nodes(root,pkg).filter{!it.isPassword && it.isEnabled}
-                val rows=selectionRows(visible,chat,pkg)
-                if(rows.isEmpty())return@runCatching "retry"
-                val wanted=VisibleContent.key(contact)
-                val matches=if(wanted.isNotBlank())rows.filter{VisibleContent.key(it.title)==wanted} else emptyList()
+                if(chat && visible.any{it.isVisibleToUser && it.isEditable && it.box().top>resources.displayMetrics.heightPixels*.55})
+                    return@runCatching "missing"
+                val rows=selectionRows(visible.filter{it.isVisibleToUser},chat,pkg)
+                if(rows.isEmpty() && retries< (if(launch && originalWindow==null) 12 else 2))return@runCatching "retry"
+                if(originalWindow==null)originalWindow=root.windowId
+                val list=rows.firstOrNull()?.let{row->
+                    generateSequence(row.node.parent){it.parent}.take(12).firstOrNull{
+                        it.isScrollable && it.packageName?.toString()==pkg && it.box().height()>it.box().width()/2
+                    }
+                } ?: visible.filter{it.isScrollable && it.box().height()>resources.displayMetrics.heightPixels*.42}
+                    .maxByOrNull{it.box().height()}
+                val snapshot=rows.map{it.identity+it.bounds.toShortString()}
+                fun scroll(action:Int):Boolean{
+                    if(list==null || !allowed() || foreground()?.windowId!=root.windowId ||
+                        list.actionList.none{it.id==action})return false
+                    previous=snapshot
+                    return list.performAction(action)
+                }
+                if(previous==snapshot && snapshot.isNotEmpty() && retries<1)return@runCatching "retry"
+                if(rewind){
+                    if(previous!=snapshot && scroll(backward))return@runCatching "scroll"
+                    rewind=false
+                    previous=null
+                }
+                if(rows.isEmpty()){
+                    if(pkg=="com.google.android.youtube" && pages<3 && scroll(forward))return@runCatching "scroll"
+                    return@runCatching "missing"
+                }
+                val named=wanted.isNotEmpty()
+                val matches=if(named)rows.filter{VisibleContent.key(it.title)==wanted} else emptyList()
                 if(matches.size>1)return@runCatching "missing"
-                val index=if(contact.isNotBlank())matches.singleOrNull() else if(!chat || pages==0 && position<=rows.size)
-                    rows.getOrNull(position-1) else rows.firstOrNull{seen.add(it.identity) && seen.size==position}
+                val index=when{
+                    !named && (!chat || pages==0 && position<=rows.size)->rows.getOrNull(position-1)
+                    !named -> rows.firstOrNull{seen.add(it.identity) && seen.size==position}
+                    matches.isNotEmpty()->matches.single()
+                    returning!=null->rows.singleOrNull{it.identity==returning}
+                    else->null
+                }
                 if(!allowed() || foreground()?.windowId!=root.windowId)return@runCatching "missing"
                 if(index!=null){
                     val n=index.node
                     if(!n.refresh() || n.box()!=index.bounds || !n.isVisibleToUser || !n.isEnabled ||
                         n.packageName?.toString()!=pkg || n.labels()!=index.labels)return@runCatching "missing"
                     if(contact.isNotBlank()){
-                        val fresh=selectionRows(nodes(root,pkg).filter{!it.isPassword && it.isEnabled},true,pkg)
-                            .singleOrNull{VisibleContent.key(it.title)==wanted}
+                        val fresh=selectionRows(nodes(root,pkg).filter{it.isVisibleToUser && !it.isPassword && it.isEnabled},true,pkg)
+                            .singleOrNull{it.identity==index.identity && VisibleContent.score(it.title,wanted)>0}
                         if(fresh==null || fresh.node!=n || fresh.bounds!=index.bounds)return@runCatching "missing"
                     }
                     return@runCatching if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK))"clicked" else "missing"
                 }
-                if(!chat || pages>=6)return@runCatching "missing"
-                val list=generateSequence(rows.first().node.parent){it.parent}.take(12).firstOrNull{
-                    it.isScrollable && it.packageName?.toString()==pkg &&
-                    it.actionList.any{action->action.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD}
-                }?:return@runCatching "missing"
-                if(list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))"scroll" else "missing"
+                if(!chat)return@runCatching "missing"
+                if(returning!=null){
+                    return@runCatching if(previous!=snapshot && scroll(backward))"scroll" else "missing"
+                }
+                if(named){
+                    val weak=rows.filter{VisibleContent.score(it.title,wanted)>0}
+                    if(weak.distinctBy{it.identity}.size!=weak.size)return@runCatching "missing"
+                    for(row in weak)candidates[row.identity]=VisibleContent.score(row.title,wanted)
+                }
+                if(previous!=snapshot && scroll(forward))return@runCatching "scroll"
+                val best=candidates.values.maxOrNull()?:return@runCatching "missing"
+                returning=candidates.filterValues{it==best}.keys.singleOrNull()?:return@runCatching "missing"
+                previous=null
+                "resolve"
             }.getOrDefault("missing")
             when {
-                result=="scroll"->{pages++;retries=0;handler.postDelayed({attempt()},550)}
-                result=="retry" && retries++<2->handler.postDelayed({attempt()},220)
+                ++steps>72 || SystemClock.elapsedRealtime()>expires->done(result=="clicked")
+                result=="resolve"->handler.post{attempt()}
+                result=="scroll"->{if(!rewind)pages++;retries=0;handler.postDelayed({attempt()},285)}
+                result=="retry" && retries++<24->handler.postDelayed({attempt()},165)
                 else->done(result=="clicked")
             }
         }
@@ -147,8 +213,9 @@ class SpotifyControls : AccessibilityService() {
             .maxOfOrNull{it.box().bottom}?:0 else 0
         val video=Regex("""lượt xem|views?\b|\b\d+(?:[.,]\d+)?\s*(?:tr|n|nghìn|triệu|tỷ)\b.*\b(?:năm|tháng|tuần|ngày|giờ) trước|phút.*giây|video renderer|video_title|video_thumbnail""")
         val duration=Regex("""\b\d{1,2}:\d{2}\b|\b\d+ (?:minutes?|seconds?|phút|giây)\b""")
-        val stamp=Regex("""\b\d{1,2}:\d{2}\b|\b(?:th ?[2-7]|cn|mon|tue|wed|thu|fri|sat|sun|yesterday|hôm qua|\d+ ?(?:phút|giờ|min|hours?|m|h|d))\b|(?:bạn|you):|thread_item|conversation_item|chat_row""")
-        val blocked=Regex("""sponsored|được tài trợ|quảng cáo|advertisement|\bad\b|^shorts\b|thêm tin|meta ai|new message|tin nhắn mới""")
+        val stamp=Regex("""\b\d{1,2}:\d{2}\b|\b(?:th ?[2-7]|cn|mon|tue|wed|thu|fri|sat|sun|yesterday|hôm qua|\d+ ?(?:phút|giờ|min|hours?|m|h|d))\b|(?:bạn|you):|thread_item|conversation_item|chat_row|conversation_name|chat_time|\b(?:vừa xong|hôm nay|thứ [2-7]|chủ nhật|\d+/\d+)\b""")
+        val blocked=if(chat)Regex("""^(?:thêm tin|meta ai|new message|tin nhắn mới)$""")
+            else Regex("""sponsored|được tài trợ|quảng cáo|advertisement|\bad\b|^shorts\b|^install\b|^cài đặt\b|ad_slot|promoted_video|ad_badge""")
         // Compose and Flutter may expose a single combined description or separate siblings.
         val labels=visible.mapNotNull{n->
             val label=n.labels().joinToString(" ")
@@ -156,15 +223,20 @@ class SpotifyControls : AccessibilityService() {
         }
         val metadata=Regex("""(?:\d+\s*(?:năm|tháng|tuần|ngày|giờ) trước|\d+\s*(?:years?|months?|weeks?|days?|hours?) ago)""")
         val candidates=visible.mapNotNull { button ->
-            if(!button.isClickable || button.id() in setOf("player_overlays","menu","overflow_button"))return@mapNotNull null
+            if((!button.isClickable && button.actionList.none{it.id==AccessibilityNodeInfo.ACTION_CLICK}) || button.id() in setOf("player_overlays","menu","overflow_button"))return@mapNotNull null
             val bounds=button.box()
             if(bounds.isEmpty || bounds.top<below || bounds.height()>screen.heightPixels*.78)return@mapNotNull null
             if(chat && (bounds.width()<screen.widthPixels*.5 || bounds.height()>screen.heightPixels*.2))return@mapNotNull null
             val parts=labels.filter{!it.first.isEmpty && (bounds.contains(it.first) || (it.first.width()<=bounds.width() && bounds.contains(it.first.centerX(),it.first.centerY())))}.map{it.second.trim()}
-            if(parts.any(blocked::containsMatchIn) || (!chat && parts.any{it.contains("ad_slot") || it.contains("promoted_video")}))return@mapNotNull null
+            if(parts.any(blocked::containsMatchIn))return@mapNotNull null
+            if(!chat && generateSequence(button.parent){it.parent}.take(3).takeWhile{
+                it.box().height()<=screen.heightPixels*.78 && !it.isScrollable
+            }.any{parent->blocked.containsMatchIn(parent.id()) || parent.labels().any(blocked::containsMatchIn)})
+                return@mapNotNull null
             val text=parts.joinToString(" ")
             if(chat){
-                if(!stamp.containsMatchIn(text) || text.none(Char::isLetter))return@mapNotNull null
+                if(!stamp.containsMatchIn(text) || text.none(Char::isLetter) ||
+                    bounds.height()<screen.density*34 || parts.any{it.contains("message_bubble")})return@mapNotNull null
             }else if(pkg=="com.android.chrome"){
                 if(!duration.containsMatchIn(text) || !Regex("youtube|video").containsMatchIn(text))return@mapNotNull null
             }else{
@@ -172,10 +244,14 @@ class SpotifyControls : AccessibilityService() {
                 // Some localized YouTube cards expose the title and age, but no duration.
                 val card=bounds.width()>=screen.widthPixels*.72 && bounds.height()>=bounds.width()*.45 &&
                     bounds.height()<=bounds.width()*1.3 && metadata.containsMatchIn(text) && text.length>=24
+                // Home often separates the thumbnail, badge and clickable title.
+                val adjacent=labels.filter{(box,_)->box.centerX() in bounds.left..bounds.right &&
+                    box.top in bounds.bottom..(bounds.bottom+bounds.width()/9)}
+                if(bounds.height()>=bounds.width()*.4 && adjacent.any{blocked.containsMatchIn(it.second)})return@mapNotNull null
                 val mix=parts.any(VisibleContent::isPlaylist) ||
+                    (bounds.width()>=screen.widthPixels*.5 && button.id() in setOf("playlist_title","playlist_thumbnail","mix_title")) ||
                     (bounds.width()>=screen.widthPixels*.72 && bounds.height()>=bounds.width()*.4 && bounds.height()<=bounds.width()*.7 &&
-                        labels.any{(box,label)->box.top in bounds.bottom..(bounds.bottom+bounds.width()/10) &&
-                            box.width()>=bounds.width()*.5 && VisibleContent.isPlaylist(label)})
+                        adjacent.any{(_,label)->VisibleContent.isPlaylist(label)})
                 if(!mix && !card && !duration.containsMatchIn(text) && !video.containsMatchIn(text))return@mapNotNull null
             }
             // Prefer the inbox title line over avatar descriptions, timestamps and previews.

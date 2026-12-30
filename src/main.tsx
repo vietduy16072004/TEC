@@ -37,7 +37,7 @@ import { CloudPanel } from "./Cloud";
 import { AISettings, Intelligence } from "./Intelligence";
 import { Compass, Menu, PanelsTopLeft } from "lucide-react";
 import { animateWave } from "./wave";
-import { playerFor, destination, wakePhrase, chatApp, chatSelection, firstChat, firstVideo, naturalLine, quickTarget, transport } from "./commands";
+import { playerFor, destination, wakePhrase, selectionCommand, firstChat, firstVideo, naturalLine, quickTarget, transport } from "./commands";
 import { record, mobileAction, notice, type Recording } from "./voice";
 import { command } from "./commands";
 import "./style.css";
@@ -548,8 +548,8 @@ function App() {
   const [inProgress,setInProgress]=useState(0);
   const spokenKey=(line:string)=>line.trim().toLowerCase().replace(/[.!?…]+$/u,"");
   function queueVoice(line:string){
-    if(voiceDue.current.line!==spokenKey(line))voiceDue.current={line:spokenKey(line),time:Date.now()+2000};
-    write(line);say("");setSeconds(2);schedule(line);
+    if(voiceDue.current.line!==spokenKey(line))voiceDue.current={line:spokenKey(line),time:Date.now()+1000};
+    write(line);say("");setSeconds(1);schedule(line);
   }
   useEffect(()=>{
     if(!scheduled)return;
@@ -594,7 +594,7 @@ function App() {
       let revision=0;
       const lookup=pc||text.trim()?Promise.resolve():invoke<string[]>("installed")
         .then(list=>{names=list;revision++}).catch(()=>{});
-      const normalize=(line:string)=>firstChat(line)||firstVideo(line)?naturalLine(line):text.trim()||transport(command(line).target)?cleanSpeech(line):voiceCommand(naturalLine(line),names,pc,website);
+      const normalize=(line:string)=>selectionCommand(line)?naturalLine(line):text.trim()||transport(command(line).target)?cleanSpeech(line):voiceCommand(naturalLine(line),names,pc,website);
       const heard = await record(
         lang,
         level,
@@ -605,15 +605,15 @@ function App() {
         (line, amp) => {
           preview(line);
           if(handsFree && !pc && !text.trim() && !reviewVoice.current && !sendVoice.current && line && !destination(line).remote &&
-              (quickTarget(command(line).target)||playerFor(line)||(!android&&(firstChat(line)||firstVideo(line))))){
-            if(voiceDue.current.line!==spokenKey(line))voiceDue.current={line:spokenKey(line),time:Date.now()+2000};
+              (quickTarget(command(line).target)||playerFor(line)||(android?selectionCommand(line)?.launch:!!selectionCommand(line)))){
+            if(voiceDue.current.line!==spokenKey(line))voiceDue.current={line:spokenKey(line),time:Date.now()+1000};
             setInProgress(Math.max(0,Math.ceil((voiceDue.current.time-Date.now())/1000))||-1);
           }else{voiceDue.current={line:"",time:0};setInProgress(0)}
           bars((prev) => [...prev.slice(-37), amp]);
         },
         () => setStage("processing"),
         handsFree && !pc && !text.trim() ? (line) =>
-          !!greet(line, vi) || firstChat(line)||firstVideo(line)||quickTarget(command(line).target) : undefined,
+          !!greet(line, vi) || !!selectionCommand(line)||quickTarget(command(line).target) : undefined,
         normalize,
         (line) => {
           if (pc || text.trim()) return false;
@@ -624,7 +624,7 @@ function App() {
         },
         ()=>revision,
       );
-      if(heard && !greet(heard,vi) && !text.trim() && !firstChat(heard) && !firstVideo(heard) && command(heard).target==="app"){
+      if(heard && !greet(heard,vi) && !text.trim() && !selectionCommand(heard) && command(heard).target==="app"){
         preview(normalize(heard));
         await Promise.race([lookup,new Promise(resolve=>setTimeout(resolve,launchCandidate(heard) || /^(?:open|launch|mở|bật|đóng|close) /iu.test(commandLine(heard))?180:80))]);
       }
@@ -636,7 +636,7 @@ function App() {
           !text.trim() &&
           !pc &&
           (greet(value, vi) ||
-            (!android && (firstVideo(value)||firstChat(value))) || !!playerFor(value) || quickTarget(command(value).target));
+            (android?selectionCommand(value)?.launch:!!selectionCommand(value)) || !!playerFor(value) || quickTarget(command(value).target));
         if(automatic && !sendVoice.current)queueVoice(combined.trim());
         else if (sendVoice.current) {
           submitted = combined.trim();
@@ -721,25 +721,35 @@ function App() {
       }catch(e){say(notice(e,vi))}finally{pending.current=false}
       return;
     }
-    if(!android && !pc && (firstVideo(raw)||firstChat(raw))){
-      const chat=firstChat(raw);
-      if(chat && chatApp(raw)==="ab"){
-        say(vi?"Hãy gọi TEC trên danh sách chat Apexbolt ở điện thoại.":"Invoke TEC over the Apexbolt inbox on Android.");return;
-      }
+    const selection=selectionCommand(raw);
+    if(android && !pc && selection?.launch){
+      pending.current=true;
+      try{
+        await mobileAction("assistant",{selection});
+        write("");say("");
+      }catch{say(vi?"Chọn TEC làm trợ lý và bật Trợ năng.":"Select TEC as assistant and enable accessibility.")}
+      finally{pending.current=false}
+      return;
+    }
+    if(!android && !pc && selection){
+      const chat=selection.target==="firstChat";
+      const app=selection.query==="ab"?"Apexbolt":selection.query==="zalo"?"Zalo":chat?"Messenger":"YouTube";
       pending.current=true;setDesktopBusy(true);
       try{
-        await invoke("first_visible_video",{chat,...chatSelection(raw)});
-        say(chat?(vi?"Đã mở hội thoại trên Messenger.":"Opened Messenger chat."):vi?"Đã mở video trên YouTube.":"Opened video on YouTube.");
+        await invoke("first_visible_video",{chat,app:selection.query,launch:selection.launch,
+          ...("position" in selection?{position:selection.position,contact:selection.contact}:{})});
+        say(chat?(vi?"Đã chọn cuộc trò chuyện trên ":"Selected a conversation in ")+app+".":vi?"Đã mở video trên YouTube.":"Opened video on YouTube.");
         write("");await entries("history",raw);
       }catch(e){
         write(raw);
-        say(String(e).includes("UNVERIFIED")?(vi?"Chưa xác nhận được. Hãy kiểm tra tab trước khi thử lại.":"Check the tab before retrying."):
-          chat?(vi?"Mở danh sách chat trên www.messenger.com và cho phép tiện ích TEC điều khiển tab.":"Allow the TEC extension on the www.messenger.com inbox tab."):(vi?"Mở tab YouTube có video hiển thị và cho phép điều khiển trong tiện ích TEC.":"Show a video in the YouTube tab and allow control in the TEC extension."));
+        say(String(e).includes("UNVERIFIED")?(vi?"Chưa xác nhận được. Hãy kiểm tra trước khi thử lại.":"Check the result before retrying."):
+          app==="Apexbolt" || app==="Zalo"?(vi?"Kiểm tra danh sách trò chuyện và tên trên ":"Check the conversation list and name in ")+app+".":
+          chat?(vi?"Kiểm tra tên và quyền của tiện ích TEC trên www.messenger.com.":"Check the name and TEC extension access on www.messenger.com."):(vi?"Kiểm tra video và quyền của tiện ích TEC trên www.youtube.com.":"Check the video and TEC extension access on www.youtube.com."));
       }finally{pending.current=false;setDesktopBusy(false)}
       return;
     }
     if(android && firstChat(raw)){
-      say(vi?"Mở danh sách chat Messenger hoặc Apexbolt rồi gọi trợ lý nổi.":"Invoke TEC over the Messenger or Apexbolt chat list.");return;
+      say(vi?"Mở danh sách chat Messenger, Apexbolt hoặc Zalo rồi gọi trợ lý nổi.":"Invoke TEC over the Messenger, Apexbolt or Zalo chat list.");return;
     }
     if(android && firstVideo(raw)){
       say(vi?"Gọi trợ lý nổi trên video trong Chrome hoặc YouTube và bật Trợ năng cho TEC.":"Enable TEC Accessibility and invoke the overlay over Chrome or YouTube.");return;
@@ -1283,7 +1293,7 @@ function App() {
                     ? tr("Run on PC · ") + link.info?.peer.slice(0, 6)
                     : "") ||
                   (recording
-                    ? handsFree?(vi?"Lệnh nhanh tự gửi sau 2 giây.":"Quick commands send after 2 seconds."):(vi?"Nhấn Gửi hoặc dừng để xem lại.":"Send or stop to review.")
+                    ? handsFree?(vi?"Lệnh nhanh tự gửi sau 1 giây.":"Quick commands send after 1 second."):(vi?"Nhấn Gửi hoặc dừng để xem lại.":"Send or stop to review.")
                     : idle
                       ? vi
                         ? "Nhấn micrô hoặc nhập nội dung bên dưới."
@@ -1834,7 +1844,7 @@ function App() {
                   <div>
                     <AudioLines />
                     <span>
-                      {vi ? "Tự gửi sau 2 giây" : "Send after 2 seconds"}
+                      {vi ? "Tự gửi sau 1 giây" : "Send after 1 second"}
                       <small>
                         {vi
                           ? "Tự gửi lệnh cục bộ được hỗ trợ. Sửa nội dung hoặc nhấn Hủy để dừng."
@@ -1846,7 +1856,7 @@ function App() {
                       className="toggle"
                       role="switch"
                       aria-label={
-                        vi ? "Tự gửi sau 2 giây" : "Send after 2 seconds"
+                        vi ? "Tự gửi sau 1 giây" : "Send after 1 second"
                       }
                       aria-checked={handsFree}
                       onClick={() => {

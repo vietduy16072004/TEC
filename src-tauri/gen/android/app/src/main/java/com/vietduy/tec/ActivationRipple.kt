@@ -9,7 +9,7 @@ internal class ActivationRipple(context:Context):View(context){
     // Move a soft light/shadow front across the display without sampling other apps.
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
     private val transform = Matrix()
-    private var diagonal = 0f
+    private var radius = 0f
     private var last=0L
     private var elapsed=0L
     init {
@@ -17,12 +17,15 @@ internal class ActivationRipple(context:Context):View(context){
         visibility=INVISIBLE
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
-        diagonal = kotlin.math.hypot(w.toFloat(), h.toFloat())
-        if (diagonal <= 0f) return
-        brush.shader = RadialGradient(0f, 0f, diagonal,
-            intArrayOf(0x00000000, 0x00000000, 0x2117233b, 0x08336aaa,
-                0x3bcaf9ff, 0x15c4bbff, 0x00c4bbff),
-            floatArrayOf(0f, .56f, .71f, .79f, .84f, .90f, 1f), Shader.TileMode.CLAMP)
+        if(w<=0 || h<=0)return
+        // A distant centre keeps the front nearly vertical, with a slight bow at mid-screen.
+        radius = maxOf(w,h)*1.85f
+        val band=w*.34f/radius
+        brush.shader=RadialGradient(0f,0f,radius,
+            intArrayOf(0x00100b30,0x00100b30,0x19101838,0x255341ae,
+                0x19a7ceff,0x41edffff,0x26469aff,0x1647ffbf,0x0047ffbf),
+            floatArrayOf(0f,1f-band*2f,1f-band*1.62f,1f-band*1.42f,
+                1f-band*1.18f,1f-band,1f-band*.87f,1f-band*.56f,1f),Shader.TileMode.CLAMP)
     }
     fun play(){
         if(android.os.Build.VERSION.SDK_INT>=26 && !android.animation.ValueAnimator.areAnimatorsEnabled())return
@@ -37,13 +40,13 @@ internal class ActivationRipple(context:Context):View(context){
         // Do not skip the whole wave on a cold start.
         if(last!=0L)elapsed+=(now-last).coerceAtMost(85)
         last=now
-        val t = elapsed / 560f
-        if (t >= 1f || diagonal <= 0f) { stop(); return }
-        val scale = .16f + 1.45f * (1f - (1f - t) * (1f - t))
-        transform.setScale(scale, scale)
-        transform.postTranslate(width.toFloat(), height.toFloat())
+        val t=elapsed/880f
+        if(t>=1f || radius<=0f){stop();return}
+        val progress=t*(1.3f-.3f*t)
+        val front=width*(1.22f-1.68f*progress)
+        transform.setTranslate(front+radius-width*.34f,height*.5f)
         brush.shader.setLocalMatrix(transform)
-        brush.alpha = (255 * minOf(1f, (1f - t) * 3f)).toInt()
+        brush.alpha=(255*minOf(1f,t*7f,(1f-t)*4f)).toInt()
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), brush)
         postInvalidateOnAnimation()
     }

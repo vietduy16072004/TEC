@@ -131,6 +131,24 @@ async function execute(s, job) {
 }
 
 async function operate(job) {
+  const key = text => text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase()
+    .replace(/đ/g,"d").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+  const wanted = key(job.contact || "");
+  function score(el) {
+    const title = (el.innerText || el.getAttribute("aria-label") || "").trim()
+      .split(/[\n\r,•·|]|\s+\d{1,2}:\d{2}\b/)[0].trim();
+    const name = key(title);
+    if (!name || !wanted) return 0;
+    if (name === wanted) return 3;
+    const words = name.split(" "), parts = wanted.split(" ");
+    if (parts.length >= 2 && name.startsWith(wanted+" ")) return 2;
+    if (words.length < 2) return 0;
+    if (/(?:…|\.\.\.)$/.test(title) && name.length>=5 && wanted.startsWith(name)) return 2;
+    if (words.map(w=>w[0]).join("") === wanted.replaceAll(" ","")) return 1;
+    return words.length===parts.length && words.every((w,i)=>w.startsWith(parts[i])) ? 1 : 0;
+  }
+  const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
+  let visibleLinks = [], selected = "";
   function scan() {
     if (
       location.origin !== job.origin ||
@@ -190,7 +208,7 @@ async function operate(job) {
       const candidates = nodes.filter((el,i) => {
         if (controls[i].role !== "link" || el.hasAttribute("download") ||
             (el.target && el.target !== "_self") ||
-            el.closest("ytd-ad-slot-renderer,ytd-promoted-video-renderer")) return false;
+            el.closest("ytd-ad-slot-renderer,ytd-promoted-video-renderer,ytd-in-feed-ad-layout-renderer,ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,[is-ad]")) return false;
         const url = new URL(el.href);
         if(job.firstChat)return url.origin===location.origin &&
           /^\/(?:e2ee\/)?t\/\d+\/?$/.test(url.pathname) &&
@@ -206,11 +224,11 @@ async function operate(job) {
         return x.top-y.top || x.left-y.left;
       });
       const unique = candidates.filter((el,i)=>candidates.findIndex(x=>x.href===el.href)===i);
-      const normalize = s=>s.normalize("NFD").replace(/\p{M}/gu,"").trim()
-        .toLowerCase().replace(/đ/g,"d").replace(/\s+/g," ");
-      const matches = job.firstChat && job.contact ? unique.filter(el=>
-        normalize((el.innerText || el.getAttribute("aria-label") || "").split(/[\n\r,•·|]|\s+\d{1,2}:\d{2}\b/)[0])===normalize(job.contact)) : [];
-      const first = job.contact ? (matches.length===1?matches[0]:null) : unique[(job.position||1)-1];
+      visibleLinks = unique;
+      // Later passes must revalidate the exact selection, even after inbox scrolling.
+      const first = job.pick ? unique.find(el=>controls[nodes.indexOf(el)].label===job.pick.label &&
+        job.scope?.endsWith("|"+JSON.stringify(el.href))) :
+        job.firstChat ? unique.find(el=>el.href===selected) : unique[0];
       const index=nodes.indexOf(first);
       const choice=controls[index];
       nodes.length=controls.length=0;
@@ -230,8 +248,58 @@ async function operate(job) {
       "|" +
       scrollY +
       "|" +
-      JSON.stringify(controls.map((c,i) => c.role === "link" ? [c,nodes[i].href] : c));
+      JSON.stringify(controls.map((c,i) => c.role === "link" ? [c,nodes[i].href] : c)) +
+      ((job.firstChat || job.firstVideo) && nodes[0]?.href ? "|"+JSON.stringify(nodes[0].href) : "");
     return { scope, controls, nodes };
+  }
+  if ((job.firstChat || job.firstVideo) && !job.pick) {
+    const empty = {scope:"",controls:[],verified:false};
+    scan();
+    if (!visibleLinks.length && job.firstVideo) {
+      // A large ad can fill the viewport. Only scroll the YouTube feed.
+      for (let i=0;i<3 && !visibleLinks.length;i++) {
+        if (!document.querySelector("ytd-browse,ytd-search") || document.querySelector("ytd-watch-flexy:not([hidden])")) break;
+        window.scrollBy(0,innerHeight*.65);
+        await wait(240);
+        scan();
+      }
+    }
+    if (!visibleLinks.length) return empty;
+    if (job.firstChat) {
+      let pane=visibleLinks[0].parentElement;
+      while (pane && !(pane.scrollHeight>pane.clientHeight && /auto|scroll/.test(getComputedStyle(pane).overflowY)))
+        pane=pane.parentElement;
+      pane ??= document.scrollingElement;
+      const move = async top=>{
+        if (!pane?.isConnected || document.visibilityState!=="visible") throw Error();
+        pane.scrollTo({top,behavior:"instant"});
+        await wait(180);
+        scan();
+      };
+      if (pane?.scrollTop) await move(0);
+      const found=new Map();
+      for (let page=0;page<24;page++) {
+        for (const link of visibleLinks) {
+          if (found.has(link.href)) continue;
+          found.set(link.href,{rank:score(link),top:pane?.scrollTop || 0});
+          if (!job.contact && found.size===(job.position||1)) {selected=link.href;break}
+        }
+        if (selected || !pane || pane.scrollTop+pane.clientHeight>=pane.scrollHeight-2) break;
+        const before=pane.scrollTop;
+        await move(before+pane.clientHeight*.68);
+        if (pane.scrollTop<=before) break;
+      }
+      if (job.contact) {
+        const best=Math.max(0,...Array.from(found.values(),x=>x.rank));
+        const matches=Array.from(found).filter(([,x])=>x.rank===best);
+        if (best && matches.length===1) {
+          const [href,row]=matches[0];
+          if (pane && pane.scrollTop!==row.top) await move(row.top);
+          if (visibleLinks.some(el=>el.href===href && score(el)===best)) selected=href;
+        }
+      }
+      if (!selected) return {...empty,scope:"selected-chat|missing"};
+    }
   }
   let { scope, controls, nodes } = scan(),
     verified = false;

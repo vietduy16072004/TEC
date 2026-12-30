@@ -73,3 +73,16 @@ test("chat names work without a preposition and never absorb extra actions",()=>
   assert.equal(chatSelection("Mở phiên chat An Trần trên AB.")?.contact,"An Trần");
   for(const tail of ["thứ 0","số 100","An rồi gửi","An và xóa","của"])assert.equal(chatSelection("Mở tin nhắn "+tail),undefined);
 });
+
+import {selectionCommand} from "../src/commands.ts";
+test("launch and select only compatible app and item pairs",()=>{
+  assert.deepEqual(selectionCommand("Mở YouTube và mở video đầu tiên."),{target:"firstVideo",query:"youtube",launch:true});
+  assert.equal(selectionCommand("Mở Messenger và mở tin nhắn đầu tiên")?.position,1);
+  assert.equal(selectionCommand("Mở Messenger và mở tin nhắn Văn Thiên Trần")?.contact,"Văn Thiên Trần");
+  assert.equal(selectionCommand("Tìm tin nhắn Nhóm Bơ")?.contact,"Nhóm Bơ");
+  assert.equal(selectionCommand("Tìm kiếm tin nhắn NB")?.contact,"NB");
+  assert.equal(selectionCommand("Mở AB rồi mở tin nhắn Nhóm Bơ")?.query,"ab");
+  assert.equal(selectionCommand("Mở Zalo và mở tin nhắn Hộ Khẩu Chơi Lẻ")?.query,"zalo");
+  assert.equal(selectionCommand("Mở tin nhắn 2 trên Zalo")?.launch,false);
+  for(const line of ["Mở YouTube và mở tin nhắn 1","Mở Messenger và mở video đầu tiên","Mở AB và mở tin nhắn 1 trên Zalo","Mở Zalo rồi mở tin nhắn Bơ và gửi"])assert.equal(selectionCommand(line),undefined);
+});

@@ -33,14 +33,14 @@ Run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the SHA-
 - **Music player** — Choose **Active session**, Spotify, YouTube Music or Zing MP3. If playback does not start, open the selected app and play a track once. A sent request alone does not confirm playback.
 - **Voice library** — Select the interface language, use **Preview** to hear a voice and choose **Save voice**. The list depends on the device. **On device** and **Online** describe speech output. Android voice input may require a separate language pack.
 - **Vietnamese reading styles** — Mộc, An, Mai, Lam, Minh and Hạ use installed voices with different speaking rates and pitches. Several styles may share a speaker. Use **Manage Android voices** for system voice options.
-- **Preferences → Send after 2 seconds** — Supported local voice commands start counting down on a matching preview. Changed wording restarts the timer. Automatic execution waits for the final transcript. Edit the text or cancel to prevent automatic execution. Use the paper plane to send immediately. PC requests from the Android panel still require review.
+- **Preferences → Send after 1 second** — Supported local voice commands start counting down on a matching preview. Changed wording restarts the timer. On Android, the floating assistant can also act on a stable first-video command if final recognition stalls. Other commands wait for the final transcript. Edit the text or cancel to prevent automatic execution. Use the paper plane to send immediately. PC requests from the Android panel still require review.
 
 ### Wake by voice
 
 In **Settings → Wake by voice**, choose **Test** and say “Hi Tét”. For hands-free use, wait for the listening panel before speaking your command.
 
 - **In TEC** — The in-app listening session lasts up to five minutes and stops when TEC loses focus.
-- **Across apps** — Turn on **Listen across apps** for the current session. On Android 12 or later, select TEC as the default digital assistant, allow microphone access for the bundled [Vietnamese Vosk model](https://alphacephei.com/vosk/models) (small-vn-0.4, Apache 2.0). While enabled, audio input stays active and Android may show its microphone indicator. A local sound gate skips wake decoding during quiet periods. Listening pauses when locked. In the Android digital assistant settings, tap the default assistant row and select TEC. On supported phones the assistant button can open the panel while locked. Unlock through Android before commands run. For first-item selection, enable TEC Accessibility and invoke the panel over a YouTube feed or the Messenger or Apexbolt inbox. Say “Mở video đầu tiên” or “Mở tin nhắn đầu tiên trên AB”. Stop from Settings or the microphone notification. On Windows, keep TEC running with its local voice files and use **Stop wake listening** to turn it off.
+- **Across apps** — Turn on **Listen across apps** for the current session. On Android 12 or later, select TEC as the default digital assistant, allow microphone access for the bundled [Vietnamese Vosk model](https://alphacephei.com/vosk/models) (small-vn-0.4, Apache 2.0). While enabled, audio input stays active and Android may show its microphone indicator. A local sound gate skips wake decoding during quiet periods. Listening pauses when locked. In the Android digital assistant settings, tap the default assistant row and select TEC. On supported phones the assistant button can open the panel while locked. Unlock through Android before commands run. For first-item selection, enable TEC Accessibility and invoke the panel over a YouTube feed or the Messenger, Apexbolt or Zalo inbox. Say “Mở video đầu tiên” or “Mở tin nhắn đầu tiên trên AB”. Stop from Settings or the microphone notification. On Windows, keep TEC running with its local voice files and use **Stop wake listening** to turn it off.
 - **Privacy and battery** — Wake detection runs locally. The microphone stays in use while listening and can increase battery and CPU use. Follow-up commands use normal speech recognition. Android speech providers may use the network.
 
 ### Try the compact assistant
@@ -49,9 +49,17 @@ In **Settings → Wake by voice**, choose **Test** and say “Hi Tét”. For ha
 | --- | --- |
 | “Tắt nhạc”, “Dừng nhạc” or “Stop” | Start playback first. TEC requests a pause so you can resume later. |
 | “Mở video đầu tiên” | Open TEC over a visible YouTube video list. On Windows, allow the active www.youtube.com tab in the paired extension. |
-| “Mở phiên chat đầu tiên” | Open TEC over the Messenger or Apexbolt inbox on Android. On Windows, use an approved www.messenger.com inbox tab. This opens a conversation without sending a message. |
+| “Mở phiên chat đầu tiên” | Open TEC over the Messenger, Apexbolt or Zalo inbox on Android. On Windows, use an approved www.messenger.com inbox tab. This opens a conversation without sending a message. |
 
-For Messenger and Apexbolt on Android, count from the first visible chat. Try “Mở tin nhắn thứ hai”, “Mở tin nhắn 5” or “Mở tin nhắn của An Nguyễn”. TEC can scroll down up to six times to look for the requested row. Exact names must be unique on the current screen. On Windows the paired Messenger tab supports visible rows only.
+### Open an app and select an item
+
+Try “Mở Messenger và mở tin nhắn Văn Thiên Trần”, “Mở Messenger và mở tin nhắn đầu tiên” or “Mở YouTube và mở video đầu tiên”. TEC only opens the selected conversation. It does not send a message.
+
+- Android uses TEC Accessibility. On Windows, YouTube and Messenger open in the default browser. Sign in, pair the Browser companion and allow automation for **www.youtube.com** and **www.messenger.com** first. Keep the tab active.
+- Inbox searches start at the top of a scrollable list. Use a number, a name or initials. TEC ignores accents and emoji and can match a truncated title. Use a full name if an abbreviation is ambiguous. Searches are bounded and may miss older conversations.
+- For Zalo and Apexbolt, name the app explicitly. Try “Mở Zalo và mở tin nhắn thứ hai” or “Mở AB và mở tin nhắn Nhóm Bơ”. On Windows this needs the installed app to expose a recognizable conversation list and selectable items to Windows UI Automation. Availability depends on the app version.
+- On YouTube, the first eligible item can be a regular video, mix or playlist. TEC skips recognized ad slots.
+
 
 On Android, selecting visible items requires the optional TEC Accessibility service. A different layout, a hidden item or an unrecognized label may prevent selection. Confirm the result in the target app.
 

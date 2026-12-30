@@ -144,13 +144,13 @@ export function wakePhrase(text:string) {
   return /^hi\s+tét[.!?…]*$/iu.test(text.normalize("NFC").trim())?"":undefined;
 }
 export function chatApp(text:string){
-  const app=text.trim().match(/\s+(?:trên |của |trong |on |in )?(ab|apexbolt|messenger)[.!?…]*$/iu)?.[1];
-  return !app?"":app.toLowerCase()==="messenger"?"messenger":"ab";
+  const app=text.trim().match(/\s+(?:trên |của |trong |on |in )?(ab|apexbolt|messenger|zalo)[.!?…]*$/iu)?.[1];
+  return !app?"":/^(ab|apexbolt)$/i.test(app)?"ab":app.toLowerCase();
 }
 export function chatSelection(text:string){
   const clean=naturalLine(text).replace(/[.!?…]+$/u,"").trim();
-  const body=clean.replace(/\s+(?:trên |của |trong |on |in )?(?:ab|apexbolt|messenger)$/iu,"");
-  const match=body.match(/^(?:(?:cuộn|kéo|cuộc) xuống (?:rồi |để )?)?(?:mở|vào|nhấn|bấm|chọn)(?: vào)? (?:tin nhắn|(?:phiên|phin|phiêu|phim|phiến|phien|đoạn) (?:chat|chát|chắt)|cuộc (?:trò chuyện|hội thoại)|chat)(?: (.+))?$/iu);
+  const body=clean.replace(/\s+(?:trên |của |trong |on |in )?(?:ab|apexbolt|messenger|zalo)$/iu,"");
+  const match=body.match(/^(?:(?:cuộn|kéo|cuộc) xuống (?:rồi |để )?)?(?:mở|vào|nhấn|bấm|chọn|tìm(?: kiếm)?)(?: vào)? (?:tin nhắn|(?:phiên|phin|phiêu|phim|phiến|phien|đoạn) (?:chat|chát|chắt)|cuộc (?:trò chuyện|hội thoại)|chat)(?: (.+))?$/iu);
   const english=body.match(/^(?:open|select) (?:the )?(first|second|third|fourth|fifth|\d+)(?:st|nd|rd|th)? (?:chat|message|conversation)$/iu);
   if(!match && !english)return;
   const tail=match?.[1]??english?.[1]??"";
@@ -170,6 +170,18 @@ export function chatSelection(text:string){
 export function firstChat(text:string){return !!chatSelection(text)}
 export function firstVideo(text:string){
   return /^(?:(?:nhấn|bấm|chọn|mở)(?: vào)? video đầu(?: tiên)?|(?:click|open|select|play) (?:the )?first video)[.!?]*$/iu.test(text.trim());
+}
+// Only combine an explicit app launch with a selection valid for that app.
+export function selectionCommand(text:string){
+  const line=naturalLine(text).replace(/\s+/g," ");
+  const pair=line.match(/^(?:mở|bật|vào|open) (youtube|messenger|ab|apexbolt|zalo),? (?:và|rồi|sau đó|and|then) (.+)$/iu);
+  const action=pair?.[2]??line;
+  const app=pair?.[1].toLowerCase().replace(/^apexbolt$/,"ab");
+  if(firstVideo(action) && (!app||app==="youtube"))
+    return {target:"firstVideo",query:app??"",launch:!!app};
+  const chat=chatSelection(action), suffix=chatApp(action);
+  if(!chat || app==="youtube" || (app && suffix && app!==suffix))return;
+  return {target:"firstChat",query:app||suffix,launch:!!app,...chat};
 }
 export function quickTarget(target:string) {
   return ["time","app","calculator","chrome","notepad","site","resume","next","previous","pause"].includes(target);

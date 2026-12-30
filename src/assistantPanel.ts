@@ -1,5 +1,5 @@
 import { sendPath } from "./SendIcon";
-import { command, naturalLine, playerFor, destination, chatApp, chatSelection, firstChat, firstVideo, quickTarget, transport, website } from "./commands";
+import { command, naturalLine, playerFor, destination, selectionCommand, firstChat, firstVideo, quickTarget, transport, website } from "./commands";
 import { voiceCommand } from "./transcript";
 
 import { animateWave } from "./wave";
@@ -9,7 +9,7 @@ root.innerHTML=`
 <style>
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden;-webkit-text-size-adjust:100%;display:flex;height:100vh;height:100dvh;align-items:end;background:#0003;color:white;font:16px system-ui}
-main{width:100%;padding:6px 12px 12px;background:linear-gradient(145deg,#16213cee,#111323f7);border:1px solid #ffffff30;border-radius:26px 26px 0 0}
+main{width:100%;padding:6px 12px 12px;background:linear-gradient(145deg,#113043ef,#171837f5 65%,#221639ef);border:1px solid #ffffff30;border-radius:26px 26px 0 0}
 header,form{display:flex;align-items:center;gap:8px}
 header{position:absolute;right:6px;top:1px}main{position:relative}
 b{font:bold italic 24px system-ui;background:linear-gradient(105deg,#10e2ff,#a26bff);color:transparent;background-clip:text}
@@ -29,24 +29,24 @@ canvas{display:block;width:calc(100% - 76px);height:38px;margin:0 auto 4px}
 #ideas{position:absolute;left:12px;right:12px;bottom:calc(100% + 10px);display:flex;gap:6px;overflow:auto;scrollbar-width:none}
 #ideas button{flex:none;font-size:13px;height:36px;white-space:nowrap;padding:0 12px;background:#101b2fe8;border:1px solid #ffffff44;border-radius:24px}
 body:not(.awake) .wrap{visibility:hidden}
-.awake main{transform-origin:bottom center;animation:lift .48s cubic-bezier(.2,.74,.22,1) both}
+.awake main{transform-origin:bottom center;animation:lift .62s cubic-bezier(.21,.65,.3,1) both}
 @keyframes lift{
-  0%{transform:translateY(62%) scale(.97);opacity:0}
-  45%{transform:translateY(6%) rotate(1.6deg);opacity:.88}
+  0%{transform:translateY(90%) scale(.98);opacity:0}
+  40%{transform:translateY(4%) rotate(1.3deg);opacity:.92}
+  66%{transform:translateY(-3%) rotate(-.45deg);opacity:1}
   100%{transform:none;opacity:1}
 }
 body.awake:after{content:"";position:fixed;inset:0;pointer-events:none;border-radius:26px;
-  box-shadow:inset -5px 0 14px #5beaff,inset 5px -3px 16px #fc9fda,inset 0 -5px 20px #ffe3a0,inset 0 2px 9px #fff9;
-  animation:halo 1.85s ease-out both}
+  animation:halo 1.95s ease-in-out both}
 @keyframes halo{
-  0%{opacity:0;transform:translateX(2%) scale(1.04)}
-  24%{opacity:1;transform:translateX(-.5%) scale(1.012)}
-  45%{opacity:.94;transform:none}
-  75%{opacity:.6}
-  100%{opacity:0;transform:scale(1.02)}
+  0%{opacity:0;box-shadow:inset -8px 0 22px #61ffbf}
+  22%{opacity:.94;box-shadow:inset -6px 0 18px #62edff,inset 3px 0 14px #9981ff,inset 0 -4px 12px #6fffc7}
+  48%{opacity:.9;box-shadow:inset -3px 0 14px #9274ff,inset 6px 0 18px #61ffba,inset 0 4px 12px #cdeaff}
+  72%{opacity:.68;box-shadow:inset 0 -5px 16px #6edcff,inset 4px 0 15px #9981ff,inset -3px 0 12px #65ffc6}
+  100%{opacity:0;box-shadow:inset 0 0 9px #91baff}
 }
-.awake #ideas{animation:suggest .28s .48s backwards}
-@keyframes suggest{from{transform:translateY(8px);opacity:0}}
+.awake #ideas{animation:suggest .32s .72s backwards}
+@keyframes suggest{from{transform:translateY(10px);opacity:0}}
 @media(prefers-reduced-motion:reduce){body.awake:after{display:none}.awake #ideas,.awake main{animation:none}}
 @media(max-height:300px){#ideas{display:none}}
 </style>
@@ -70,17 +70,27 @@ const comparable=(s:string)=>s.trim().toLowerCase().replace(/[.!?…]+$/u,"");
 function countVoice(key:number,final:boolean){
   const draft=input.value, line=naturalLine(draft);
   if(skipAuto || sending || !draft.trim() || localStorage.quickVoice==="false" || destination(draft).remote ||
-    !(firstChat(line)||playerFor(draft)||firstVideo(line)||quickTarget(command(line).target))){
+    !(selectionCommand(line)||playerFor(draft)||quickTarget(command(line).target))){
     unqueue();spoken="";return;
   }
   if(comparable(draft)!==spoken){
-    spoken=comparable(draft);deadline=Date.now()+2000;
+    spoken=comparable(draft);deadline=Date.now()+1000;
   }else if(!final && countdown)return;
   unqueue();
+  let requestedStop=false;
   const tick=()=>{
     if(id!==key||document.hidden||comparable(input.value)!==spoken){unqueue();return}
     const seconds=Math.ceil((deadline-Date.now())/1000);
     if(seconds<=0 && final){unqueue();run();return}
+    if(seconds<=0 && !requestedStop){
+      requestedStop=true;
+      clearTimeout(timer);
+      request("stop");
+    }
+    // A stable video command can finish even if the recognizer never sends a final frame.
+    if(Date.now()>=deadline+250 && selectionCommand(draft)?.target==="firstVideo"){
+      cancel();run();return;
+    }
     info.textContent=seconds<=0?(vi?"Đang xác nhận… · Chạm để hủy":"Finalizing… · Tap to cancel"):
       vi?"Gửi sau "+seconds+" giây · Chạm để hủy":"Sending in "+seconds+"s · Tap to cancel";
   };
@@ -138,7 +148,7 @@ function completed(key:number,ok:boolean,reason=""){
   if(id!==key)return;
   if(reason){
     sending=false;sync();
-    info.textContent=reason==="access"?(vi?"Bật Trợ năng cho TEC để chọn mục.":"Enable TEC Accessibility to select items."):firstChat(naturalLine(pending))?(vi?"Mở danh sách chat Messenger hoặc Apexbolt rồi thử lại.":"Open the Messenger or Apexbolt chat list and retry."):(vi?"Chưa thấy video có thể chọn trong Chrome hoặc YouTube.":"No selectable video in Chrome or YouTube.");
+    info.textContent=reason==="access"?(vi?"Bật Trợ năng cho TEC để chọn mục.":"Enable TEC Accessibility to select items."):firstChat(naturalLine(pending))?(vi?"Mở danh sách chat Messenger, Apexbolt hoặc Zalo rồi thử lại.":"Open the Messenger, Apexbolt or Zalo chat list and retry."):(vi?"Chưa thấy video có thể chọn trong Chrome hoặc YouTube.":"No selectable video in Chrome or YouTube.");
     return;
   }
   if(id!==key)return;
@@ -169,11 +179,9 @@ function run(){
     get("review").textContent=vi?"Xem lại lệnh cho PC ↗":"Review PC command ↗";
     get("review").hidden=false;return;
   }
-  if(firstChat(naturalLine(input.value))){
-    pending=input.value;sending=true;sync();request("run",{target:"firstChat",query:chatApp(input.value),...chatSelection(input.value)});return;
-  }
-  if(firstVideo(naturalLine(input.value))){
-    pending=input.value;sending=true;sync();request("run",{target:"firstVideo"});return;
+  const selection=selectionCommand(input.value);
+  if(selection){
+    pending=input.value;sending=true;sync();request("run",selection);return;
   }
   const player=playerFor(input.value,localStorage.player);
   if(player){
@@ -215,6 +223,10 @@ function voiceFrame(key:number,frame:{phase:string,level?:number,text?:string,er
   if(frame.phase==="done"||frame.error){
     const submit=sending;stop();input.placeholder=vi?"Nhập lệnh…":"Type a command…";
     if(frame.error){
+      if(frame.error==="MIC_TIMEOUT" && !skipAuto && !document.hidden &&
+         spoken===comparable(input.value) && selectionCommand(input.value)?.target==="firstVideo"){
+        countVoice(key,true);return;
+      }
       grant.hidden=frame.error!=="MIC_DENIED";
       info.textContent=!grant.hidden?(vi?"Cần cấp quyền micrô cho TEC.":"Allow microphone access for TEC."):
         frame.error==="MIC_SERVICE"?(vi?"Không thể bật nhận dạng giọng nói. Thử lại hoặc nhập lệnh.":"Speech recognition unavailable. Retry or type a command."):
@@ -261,7 +273,7 @@ get("players").onclick=e=>{
 };
 function selectionFailed(target:string){
   info.textContent=target==="firstChat"?
-    (vi?"Không xác định được cuộc trò chuyện. Thử tên đầy đủ hoặc cuộn đến gần mục cần mở.":"No chat row found. Open Messenger or Apexbolt inbox."):
+    (vi?"Không xác định được cuộc trò chuyện. Kiểm tra danh sách chat hoặc thử tên đầy đủ.":"No chat row found. Open Messenger, Apexbolt or Zalo inbox."):
     (vi?"Không thấy video có thể chọn.":"No selectable video found.");
 }
 Object.assign(window,{selectionFailed,mediaState,beginPanel,appsReady,endPanel,completed,voiceFrame});

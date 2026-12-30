@@ -1147,3 +1147,107 @@ unsafe fn controls(
         items,
     ))
 }
+
+fn inbox_score(title: &str, query: &str) -> u8 {
+    let name = fold(title);
+    if name.is_empty() || query.is_empty() { return 0; }
+    if name == query { return 3; }
+    let words: Vec<_> = name.split_whitespace().collect();
+    let parts: Vec<_> = query.split_whitespace().collect();
+    if parts.len() >= 2 && name.starts_with(&format!("{query} ")) { return 2; }
+    if words.len() < 2 { return 0; }
+    if (title.ends_with('…') || title.ends_with("...")) && name.len() >= 5 && query.starts_with(&name) { return 2; }
+    let initials: String = words.iter().filter_map(|w| w.chars().next()).collect();
+    u8::from(initials == query.replace(' ', "") ||
+        (words.len() == parts.len() && words.iter().zip(parts).all(|(w,p)| w.starts_with(p))))
+}
+
+pub fn inbox(app: &str, launch: bool, position: u8, contact: &str) -> UiResult<()> {
+    let names: &[&str] = match app {
+        "ab" => &["Apexbolt", "Apexbolt Communications", "Apexbolt Communication"],
+        "zalo" => &["Zalo"],
+        _ => return Err("APP_MISSING".into()),
+    };
+    if launch {
+        let mut opened = false;
+        for name in names {
+            match crate::catalog::open(name) {
+                Ok(()) => { opened = true; break; }
+                Err(e) if e == "APP_MISSING" => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        if !opened { return Err("APP_MISSING".into()); }
+    }
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(crate::error)?;
+        let result = select_inbox(names, launch, position, contact);
+        CoUninitialize();
+        result
+    }
+}
+
+unsafe fn select_inbox(names: &[&str], launch: bool, position: u8, contact: &str) -> UiResult<()> {
+    let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(crate::error)?;
+    let query = fold(contact);
+    if !contact.is_empty() && query.is_empty() { return Err("NO_UI".into()); }
+    for attempt in 0..=24 {
+        if attempt > 0 {
+            if !launch { break; }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        let available = windows()?;
+        let mut apps = available.iter().filter(|w| w.labels.iter().any(|l| names.iter().any(|n| matches_label(l,n))));
+        let Some(w) = apps.next() else { continue };
+        if apps.next().is_some() { return Err("AMBIGUOUS".into()); }
+        let root = ui.ElementFromHandle(w.hwnd).map_err(crate::error)?;
+        // Select only a dedicated inbox, never a message, contact search or send button.
+        let mut lists = elements(&ui, &root, UIA_ListControlTypeId)?.into_iter().filter(|e| {
+            let id = e.CurrentAutomationId().unwrap_or_default().to_string();
+            [label(e),id].iter().any(|v| matches!(fold(v).as_str(),
+                "chats"|"chat list"|"conversation list"|"conversations"|"inbox"|"chatlist"|"conversationlist"|
+                "danh sach tro chuyen"|"danh sach hoi thoai"|"tin nhan"|"doan chat"))
+        });
+        let Some(list) = lists.next() else { continue };
+        if lists.next().is_some() { return Err("AMBIGUOUS".into()); }
+        if let Ok(scroll) = list.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId) {
+            if scroll.CurrentVerticalScrollPercent().unwrap_or_default() > 0. {
+                scroll.SetScrollPercent(-1.,0.).map_err(crate::error)?;
+                std::thread::sleep(std::time::Duration::from_millis(260));
+            }
+        }
+        let rows = elements(&ui,&list,UIA_ListItemControlTypeId)?;
+        if rows.is_empty() { continue; }
+        let index = if query.is_empty() { usize::from(position)-1 } else {
+            let scores: Vec<_> = rows.iter().map(|row| {
+                let text = label(row);
+                let title = text.split(['\n','\r',',','•','·','|']).next().unwrap_or_default().trim();
+                inbox_score(title,&query)
+            }).collect();
+            let best = scores.iter().max().copied().unwrap_or(0);
+            if best == 0 || scores.iter().filter(|x| **x == best).count()!=1 { return Err("NO_UI".into()); }
+            scores.iter().position(|x| *x==best).ok_or("NO_UI")?
+        };
+        let row = rows.get(index).ok_or("NO_UI")?;
+        let title = label(row);
+        if title.trim().is_empty() { return Err("NO_UI".into()); }
+        if row.CurrentIsOffscreen().map_err(crate::error)?.as_bool() {
+            row.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+                .and_then(|p|p.ScrollIntoView()).map_err(crate::error)?;
+        }
+        if label(row)!=title || row.CurrentIsOffscreen().map_err(crate::error)?.as_bool() ||
+            !row.CurrentIsEnabled().map_err(crate::error)?.as_bool() { return Err("BEFORE_STALE".into()); }
+        let selection = row.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).map_err(crate::error)?;
+        selection.Select().map_err(crate::error)?;
+        return if selection.CurrentIsSelected().unwrap_or_default().as_bool() { Ok(()) } else { Err("UNVERIFIED".into()) };
+    }
+    Err("NO_UI".into())
+}
+
+#[test]
+fn inbox_titles() {
+    assert_eq!(inbox_score("Nhóm bơ 🥑", "nhom bo"),3);
+    assert_eq!(inbox_score("HỘ KHẨU CHƠI L…", "ho khau choi le"),2);
+    assert_eq!(inbox_score("Văn Thiên Trần", "vtt"),1);
+    assert_eq!(inbox_score("Mai", "ma"),0);
+}

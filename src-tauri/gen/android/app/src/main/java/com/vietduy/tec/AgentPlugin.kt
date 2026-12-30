@@ -85,6 +85,16 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                 } catch(_:Exception){call.reject("WAKE_REQUIREMENTS")}
                 return@runOnUiThread
             }
+            val selection=call.getArgs().optJSONObject("selection")
+            if(selection!=null){
+                val svc=TecVoiceService.current
+                if(svc==null || SpotifyControls.connected==null || !selection.optBoolean("launch") ||
+                    selection.optString("target") !in setOf("firstVideo","firstChat") || WakeListener.panel){
+                    call.reject("WAKE_REQUIREMENTS");return@runOnUiThread
+                }
+                svc.resumeCommand(selection.toString())
+                call.resolve(JSObject());return@runOnUiThread
+            }
             if(call.getArgs().optBoolean("show")){
                 val svc=TecVoiceService.current
                 if(svc==null){call.reject("WAKE_REQUIREMENTS");return@runOnUiThread}

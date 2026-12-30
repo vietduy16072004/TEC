@@ -197,20 +197,30 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
                         panel.evaluateJavascript("completed($generation,false,'access')",null)
                         return
                     }
+                    val launch=cmd.optBoolean("launch")
+                    if(launch){
+                        val intent=service.selectionIntent(target=="firstChat",query)
+                        if(intent==null || runCatching{
+                                service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                            }.onFailure{android.util.Log.w("TecSession","Launch failed: "+it.javaClass.simpleName)}.isFailure){
+                            panel.evaluateJavascript("completed($generation,false)",null)
+                            return
+                        }
+                    }
                     val assistant=TecVoiceService.current
                     val key=generation
                     hide()
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         if(!visible && !WakeListener.panel && generation==key+1 && !locked() &&
                             assistant!=null && TecVoiceService.current===assistant){
-                            service.selectVisible(target=="firstChat",query,cmd.optInt("position",1),cmd.optString("contact"),
+                            service.selectVisible(target=="firstChat",query,cmd.optInt("position",1),cmd.optString("contact"),launch,
                                 { !visible && !WakeListener.panel && generation==key+1 && TecVoiceService.current===assistant }
                             ){sent->
                                 if(!sent && !locked() && !WakeListener.panel)
                                     runCatching{assistant.showSession(Bundle().apply{putString("failed",target)},0)}
                             }
                         }
-                    },450)
+                    },160)
                     return
                 }
                 if(target=="transport"){

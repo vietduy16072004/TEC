@@ -297,14 +297,32 @@ fn call(mut body: Value) -> Result<Screen, String> {
     serde_json::from_value(result).map_err(|_| "CHECK_TAB".into())
 }
 #[tauri::command]
-pub async fn first_visible_video(chat:Option<bool>,position:Option<u8>,contact:Option<String>)->Result<(),String>{
+pub async fn first_visible_video(app:Option<String>,launch:Option<bool>,chat:Option<bool>,position:Option<u8>,contact:Option<String>)->Result<(),String>{
     tauri::async_runtime::spawn_blocking(move || {
         let chat=chat.unwrap_or(false);
         let position=position.unwrap_or(1);
         let contact=contact.unwrap_or_default();
         if position==0 || position>99 || contact.chars().count()>64 {return Err("CHECK_TAB".into())}
-        let origin=if chat {"https://www.messenger.com"} else {"https://www.youtube.com"};
-        let screen=call(json!({"origin":origin,"firstVideo":!chat,"firstChat":chat,"position":position,"contact":contact}))?;
+        let launch=launch.unwrap_or(false);
+        let app=app.as_deref().unwrap_or("");
+        let origin=match (chat,app) {
+            (true,"ab"|"zalo")=>return crate::desktop::inbox(app,launch,position,&contact),
+            (true,""|"messenger")=>"https://www.messenger.com",
+            (false,""|"youtube")=>"https://www.youtube.com",
+            _=>return Err("CHECK_TAB".into()),
+        };
+        if launch { crate::launch("site",origin)?; }
+        let deadline=Instant::now()+Duration::from_secs(10);
+        let screen=loop {
+            // Retry only read-only discovery while the newly opened tab loads.
+            let result=call(json!({"origin":origin,"firstVideo":!chat,"firstChat":chat,"position":position,"contact":contact}));
+            let waiting=match &result {
+                Ok(page)=>page.controls.iter().all(|c|c.role!="link") && page.scope.is_empty(),
+                Err(e)=>e=="CHECK_TAB",
+            };
+            if !launch || !waiting || Instant::now()>=deadline {break result?}
+            std::thread::sleep(Duration::from_millis(250));
+        };
         if !screen.scope.starts_with(if chat && (position>1 || !contact.is_empty()) {"selected-chat|"} else if chat {"first-chat|"} else {"first-video|"}){return Err("CHECK_TAB".into())}
         let mut links=screen.controls.iter().filter(|c|c.role=="link");
         let link=links.next().ok_or("VIDEO_MISSING")?;

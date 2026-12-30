@@ -129,10 +129,10 @@
 .desktop-mini .hero .primary{min-height:34px}
 @media(prefers-reduced-motion:no-preference){
  .desktop-mini main{position:relative;overflow:hidden;animation:mini-shine 1.85s ease-out}
- .desktop-mini main::after{content:"";position:absolute;pointer-events:none;inset:0;transform-origin:bottom right;background:radial-gradient(farthest-corner at bottom right,transparent 56%,#17233b21 71%,#336aaa08 79%,#caf9ff3b 84%,#c4bbff15 90%,transparent);animation:mini-ripple .56s ease-out both}
- .desktop-mini .mini-ideas{animation:mini-suggest .24s .18s backwards}
+ .desktop-mini main::after{content:"";position:absolute;pointer-events:none;inset:0;background:radial-gradient(ellipse 185% 360% at 185% 50%,transparent 78%,#49389933 87%,#ceffff55 91%,#479aff38 93%,#47ffbf20 96%,transparent);animation:mini-ripple .88s ease-out both}
+ .desktop-mini .mini-ideas{animation:mini-suggest .32s .72s backwards}
 }
-@keyframes mini-ripple{from{transform:scale(.16)}70%{opacity:1}to{transform:scale(1.6);opacity:0}}
+@keyframes mini-ripple{from{transform:translateX(100%)}70%{opacity:1}to{transform:translateX(-45%);opacity:0}}
 @keyframes mini-suggest{from{opacity:0;transform:translateY(6px)}}
 @keyframes mini-shine{30%{box-shadow:inset 6px 0 16px #08d8ed80,inset -6px 0 16px #b187ff90}}
 
