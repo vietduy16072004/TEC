@@ -114,6 +114,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
     override fun onShow(args: Bundle?, flags: Int) {
         super.onShow(args, flags)
         if(visible)return
+        wakeId=args?.getLong("wakeId",0L)?:0L
         failed=args?.getString("failed")
         resume=TecVoiceService.current?.takeApproved(args?.getString("approved"))
         window?.window?.apply{
@@ -129,6 +130,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         if (loaded) begin()
     }
 
+    private var wakeId=0L
     private var failed:String?=null
     private var resume:String?=null
     private val guard=host.getSystemService(KeyguardManager::class.java)
@@ -144,7 +146,10 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         // A reused WebView may still have a composited frame from the previous session.
         panel.postVisualStateCallback(key.toLong(), object : WebView.VisualStateCallback() {
             override fun onComplete(requestId: Long) {
-                if (visible && generation == key) panel.visibility = View.VISIBLE
+                if (visible && generation == key) {
+                    panel.visibility = View.VISIBLE
+                    WakeListener.current?.panelShown(wakeId)
+                }
             }
         })
         if(failure!=null)panel.evaluateJavascript("selectionFailed("+JSONObject.quote(failure)+")",null)

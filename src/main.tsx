@@ -453,14 +453,29 @@ function App() {
   const [canDownload,allowDownload]=useState(false);
   const [missingPack,setMissingPack]=useState("");
   const [backgroundWake,setBackgroundWake]=useState(false);
+  const [wakeState,setWakeState]=useState("");
+  const wakeMessages:Record<string,[string,string]>={
+    loading:["Đang chuẩn bị micrô…","Preparing microphone…"],
+    listening:["Đang nghe · Gọi “Hi TEC” hoặc “TEC”","Listening · Say “Hi TEC” or “TEC”"],
+    sound:["Đã nghe âm thanh · Đang chờ câu gọi","Sound detected · Waiting for the wake phrase"],
+    media:["Đang phát âm thanh · Hãy gọi đầy đủ “Hi Tét”","Media playing · Say the full greeting “Hi Tét”"],
+    silenced:["Android đang chặn âm thanh từ micrô. Kiểm tra quyền micrô và ứng dụng đang ghi âm.","Android has silenced the microphone. Check microphone access and other recording apps."],
+    call:["Tạm dừng trong cuộc gọi","Paused during a call"],
+    locked:["Tạm dừng khi khóa máy","Paused while locked"],
+    inApp:["TEC đang dùng micrô trong ứng dụng","Microphone in use by TEC"],
+    retry:["Đang kết nối lại micrô…","Reconnecting microphone…"],
+    opening:["Đã nhận câu gọi · Đang mở trợ lý…","Wake phrase detected · Opening assistant…"],
+    panel:["Trợ lý nổi đang mở","Assistant panel open"],
+    failed:["Đã nhận câu gọi nhưng bảng nổi chưa hiện. Kiểm tra trợ lý mặc định.","Wake phrase detected but the panel did not appear. Check the default assistant."]
+  };
   const [wakeError,setWakeError]=useState("");
   const [assistantSelected,setAssistantSelected]=useState(false);
   const [offerPlayers,showPlayers]=useState(false);
   const [savedVoice,saveVoice]=useState("");
   useEffect(()=>{
     if(page!=="Settings" || !android || !native)return;
-    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean,wakeActive:boolean,wakeError:string}>("assistant",{status:true})
-      .then(r=>{setBackgroundWake(!!r.wakeActive);setWakeError(r.wakeError||"");setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
+    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean,wakeActive:boolean,wakeState:string,wakeError:string}>("assistant",{status:true})
+      .then(r=>{setBackgroundWake(!!r.wakeActive);setWakeState(r.wakeState||"");setWakeError(r.wakeError||"");setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
     check();
     const poll=section==="wake"?window.setInterval(check,2000):0;
     window.addEventListener("focus",check);
@@ -1921,8 +1936,8 @@ function App() {
                     {wakeError && <p role="alert">{notice(wakeError,vi)}</p>}
                   </>}
                   {android && <>{chooser}
-                    <p>{vi?"Gọi “Hi Tét”, “Hi Téc”, “Tét”, “Téc” hoặc đánh vần T-A-C, T-E-C. Chờ bảng nổi rồi nói lệnh.":"Say “Hi Tét”, “Hi Téc”, “Tét”, “Téc” or spell T-A-C or T-E-C. Wait for the panel before speaking."}</p>
-                    <p>{vi?"Cần Android 12+, quyền micrô và TEC làm trợ lý mặc định. Khi yên lặng, TEC ngừng phân tích giọng nói nhưng vẫn dùng micrô để nhận âm thanh. TEC tự nhả micrô khi khóa máy hoặc khi Android báo đang phát âm thanh hay có cuộc gọi, rồi tự nghe lại.":"Requires Android 12+, microphone access and TEC as default assistant. In silence, speech processing pauses but the microphone stays active to detect sound. TEC releases the microphone during screen lock, reported playback or calls and resumes automatically."}</p>
+                    <p>{vi?"Gọi “Hi TEC”, “TEC”, “Hi Tét”, “Hi Téc”, “Tét”, “Téc” hoặc đánh vần T-A-C, T-E-C. Chờ bảng nổi rồi nói lệnh.":"Say “Hi TEC”, “TEC”, “Hi Tét”, “Hi Téc”, “Tét”, “Téc” or spell T-A-C or T-E-C. Wait for the panel before speaking."}</p>
+                    <p>{vi?"Cần Android 12+, quyền micrô và TEC làm trợ lý mặc định. Khi ở màn hình chính hoặc ứng dụng khác, gọi “Hi Tét”. Khi phát nhạc hoặc video, hãy nói đầy đủ “Hi Tét” hoặc “Hi Téc”. Micrô vẫn bật khi yên lặng và tạm dừng khi khóa máy hoặc gọi điện.":"Requires Android 12+, microphone access and TEC as default assistant. Say “Hi Tét” on the home screen or in other apps. During media playback, say the full “Hi Tét” or “Hi Téc” greeting. The microphone stays active in silence and pauses during calls and screen lock."}</p>
                     <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
                       <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={async()=>{
                         try{await mobileAction("assistant",{backgroundWake:!backgroundWake,lang});setBackgroundWake(!backgroundWake);warn("")}
@@ -1930,6 +1945,7 @@ function App() {
                       }}><i/></button>
                     </label>
                     {wakeError && <p role="alert">{notice(wakeError,vi)}</p>}
+                    {backgroundWake && wakeMessages[wakeState] && <p role="status">{wakeMessages[wakeState][vi?0:1]}</p>}
                     {canDownload && <button onClick={()=>mobileAction("voice",{op:"download",lang}).catch(e=>warn(notice(e,vi)))}>{vi?"Tải gói tiếng Việt":"Download English speech pack"}</button>}
                   </>}
                   <button onClick={()=>void waitForWake(true)}>{vi?"Thử nói “Hi Tét”":"Test “Hi Tét”"}</button>

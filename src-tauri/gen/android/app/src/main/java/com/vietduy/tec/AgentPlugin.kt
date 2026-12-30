@@ -122,7 +122,7 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
             }
             if(call.getArgs().optBoolean("status")){
                 val selected=android.provider.Settings.Secure.getString(host.contentResolver,"voice_interaction_service")
-                call.resolve(JSObject().apply{put("wakeActive",WakeListener.current!=null);put("wakeError",WakeListener.problem);put("selected",selected?.substringBefore("/")==host.packageName);put("canDownload",android.os.Build.VERSION.SDK_INT>=33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host))})
+                call.resolve(JSObject().apply{put("wakeActive",WakeListener.current!=null);put("wakeState",WakeListener.current?.state()?:"");put("wakeError",WakeListener.problem);put("selected",selected?.substringBefore("/")==host.packageName);put("canDownload",android.os.Build.VERSION.SDK_INT>=33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host))})
                 return@runOnUiThread
             }
             val requested=main.assistRequested

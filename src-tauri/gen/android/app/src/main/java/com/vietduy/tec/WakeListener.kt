@@ -4,8 +4,6 @@ import android.app.*
 import android.content.Intent
 import android.os.*
 import android.media.AudioManager
-import android.media.AudioPlaybackConfiguration
-import android.media.AudioAttributes
 
 /** User-started, local-only wake sessions. No recordings or transcripts are retained. */
 class WakeListener:Service(){
@@ -20,21 +18,31 @@ class WakeListener:Service(){
     private var locale="vi-VN"
     private var resumeAfter=0L
     private val sound by lazy { getSystemService(AudioManager::class.java) }
-    private val mediaUsages=setOf(AudioAttributes.USAGE_MEDIA,AudioAttributes.USAGE_GAME,
-        AudioAttributes.USAGE_VOICE_COMMUNICATION,AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
-    private var watching=false
     private var failures=0
-    private val playback=object:AudioManager.AudioPlaybackCallback(){
-        override fun onPlaybackConfigChanged(configs:List<AudioPlaybackConfiguration>){
-            // A click or notification must not cancel a wake phrase mid-word.
-            if(watching && configs.any { it.audioAttributes.usage in mediaUsages })interruptWake()
+    private var pending=0L
+    private var requestedAt=0L
+    private var nextId=0L
+    private var lastResult=""
+    fun state():String{
+        if(pending!=0L)return "opening"
+        if(lastResult=="failed")return lastResult
+        if(panel)return "panel"
+        if(inApp)return "inApp"
+        if(sound.mode!=AudioManager.MODE_NORMAL)return "call"
+        if(locked())return "locked"
+        val capture=token?.let{HiTet.state(it)}?:return if(failures>0)"retry" else "loading"
+        return if(capture=="listening" && sound.isMusicActive)"media" else capture
+    }
+    fun panelShown(id:Long){
+        if(id!=0L && pending==id){
+            if(BuildConfig.DEBUG)android.util.Log.d("TecWake","Panel ready in ${SystemClock.elapsedRealtime()-requestedAt} ms after request")
+            pending=0L
+            lastResult=""
         }
     }
-    private fun interruptWake(){
-        // Discard the entire utterance, including the buffered audio before detection.
-        resumeAfter=maxOf(resumeAfter,SystemClock.elapsedRealtime()+650L)
-        pauseMic()
-    }
+    private fun locked()=getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+        !getSystemService(PowerManager::class.java).isInteractive
+
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?, flags:Int, id:Int):Int{
         if(intent?.action=="stop" || Build.VERSION.SDK_INT<31){stopSelf();return START_NOT_STICKY}
@@ -44,9 +52,8 @@ class WakeListener:Service(){
         try{startForeground(4819,notification(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)}
         catch(_:Exception){problem="MIC_ACCESS";stopSelf();return START_NOT_STICKY}
         current=this
-        if(!watching)watching=runCatching{
-            sound.registerAudioPlaybackCallback(playback,main)
-        }.isSuccess
+        pending=0L
+        lastResult=""
         main.removeCallbacksAndMessages(null)
         tick()
         return START_NOT_STICKY
@@ -67,15 +74,25 @@ class WakeListener:Service(){
         token?.let{HiTet.stop(it)}
         token=null
     }
-    private fun paused():Boolean{
-        // Check on start and again before opening the panel, even if a callback is late.
-        if(sound.mode!=AudioManager.MODE_NORMAL || sound.isMusicActive){
-            interruptWake()
-            return true
+    private fun paused()=panel || inApp || pending!=0L || locked() ||
+        sound.mode!=AudioManager.MODE_NORMAL || SystemClock.elapsedRealtime()<resumeAfter
+
+    private fun openPanel(assistant:TecVoiceService){
+        val id=++nextId
+        requestedAt=SystemClock.elapsedRealtime()
+        pending=id
+        lastResult=""
+        try{
+            assistant.showSession(Bundle().apply{putLong("wakeId",id)},0)
+        }catch(_:Exception){
+            pending=0L
+            lastResult="failed"
+            return
         }
-        return panel || inApp || SystemClock.elapsedRealtime()<resumeAfter ||
-            getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
-            !getSystemService(PowerManager::class.java).isInteractive
+        // showSession only requests a session. Wait for the WebView to actually draw.
+        main.postDelayed({
+            if(pending==id){pending=0L;lastResult="failed"}
+        },4000)
     }
     private fun tick(){
         val assistant=TecVoiceService.current ?: return stopSelf()
@@ -95,9 +112,7 @@ class WakeListener:Service(){
                     }
                     else->{
                         failures=0
-                        resumeAfter=SystemClock.elapsedRealtime()+2000L
-                        try{assistant.showSession(Bundle(),0)}
-                        catch(_:Exception){problem="SESSION";stopSelf()}
+                        if(phrase.startsWith("Hi ") || !sound.isMusicActive)openPanel(assistant)
                     }
                 }
             }
@@ -105,10 +120,6 @@ class WakeListener:Service(){
         main.postDelayed({tick()},250)
     }
     override fun onDestroy(){
-        if(watching){
-            watching=false
-            runCatching{sound.unregisterAudioPlaybackCallback(playback)}
-        }
         main.removeCallbacksAndMessages(null)
         pauseMic()
         current=null
