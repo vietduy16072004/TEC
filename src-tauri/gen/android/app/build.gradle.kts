@@ -129,4 +129,24 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
 }
 
+// Only instrumented tests opt in. Never package research models in TEC.
+if (providers.gradleProperty("voiceLab").orNull == "true") {
+    val lab = file("../../../target/qa/lab")
+    val fixtures = tasks.register<Sync>("voiceLabFixtures") {
+        from(lab) {
+            include("silero_vad.onnx", "3dspeaker*.onnx",
+                "sherpa-onnx-zipformer-vi-30M-int8-2026-02-09/**", "vits-piper-vi_VN-vivos-x_low-int8/**")
+            exclude("**/test_wavs/**")
+        }
+        into(layout.buildDirectory.dir("voiceLabFixtures"))
+    }
+    android.defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    android.sourceSets.getByName("androidTest").apply {
+        java.srcDir("../../../../scripts/voice-lab/android")
+        assets.srcDir(layout.buildDirectory.dir("voiceLabFixtures").get().asFile)
+    }
+    tasks.named("preBuild").configure { dependsOn(fixtures) }
+    dependencies.add("androidTestImplementation", files(lab.resolve("sherpa112.aar")))
+}
+
 apply(from = file("tauri.build.gradle.kts"))

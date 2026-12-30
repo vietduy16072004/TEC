@@ -7,7 +7,7 @@ on:
       tag:
         description: Published release tag
         required: true
-        default: v4.1.1
+        default: v4.1
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           apk="TEC-${TAG#v}-Android.apk"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$apk"
           expected=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |

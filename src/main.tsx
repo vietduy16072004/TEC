@@ -511,6 +511,47 @@ function App() {
     void listen();
     return ()=>{closed=true;mic?.end(true)};
   },[backgroundWake,idle,lang]);
+  const [probeResult,setProbeResult]=useState("");
+  const [probing,setProbing]=useState(false);
+  useEffect(()=>{
+    if(section!=="wake" || page!=="Settings")setProbeResult("");
+  },[section,page]);
+  const probe=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{probe.current?.abort()},[section,page]);
+  async function testCommand(){
+    if(pending.current || !idle || activeTask || scheduled || document.hidden)return;
+    const session=new AbortController();
+    probe.current=session;
+    pending.current=true;
+    setProbing(true);
+    setStage("opening");
+    setProbeResult(vi?"Đang mở micrô…":"Opening microphone…");
+    const abort=()=>session.abort();
+    const timeout=window.setTimeout(abort,20000);
+    let processing=0;
+    try{
+      const result=await record(lang,{current:0},mic=>{
+        if(session.signal.aborted){mic.end(true);return}
+        session.signal.addEventListener("abort",()=>mic.end(true),{once:true});
+        setProbeResult(vi?"Nói một lệnh để thử…":"Say a test command…");
+      },line=>{if(line && !session.signal.aborted)setProbeResult(line)},()=>{
+        if(!processing)processing=performance.now();
+      });
+      if(session.signal.aborted)return;
+      const duration=processing ? Math.round(performance.now()-processing) : null;
+      const timing=duration===null?"":(vi?" · Xử lý cuối ":" · Final processing ")+duration+" ms";
+      setProbeResult(result ? result+timing : notice("MIC_TIMEOUT",vi));
+    }catch(e){
+      if(!session.signal.aborted)setProbeResult(notice(e,vi));
+    }finally{
+      clearTimeout(timeout);
+      if(session.signal.aborted)setProbeResult("");
+      probe.current=null;
+      pending.current=false;
+      setProbing(false);
+      setStage("idle");
+    }
+  }
   async function waitForWake(test=false){
     if(pending.current || !idle || activeTask || text.trim() || pc)return;
     change("Assistant");
@@ -681,6 +722,7 @@ function App() {
   useEffect(() => {
     const back=()=>{
       if(scheduled){schedule("");return}
+      if(probe.current){probe.current.abort();return}
       if(wakeSession.current){wakeSession.current.abort();return}
       if(section){openSection("");return}
       if(drawer){setDrawer(false);return}
@@ -1948,7 +1990,13 @@ function App() {
                     {backgroundWake && wakeMessages[wakeState] && <p role="status">{wakeMessages[wakeState][vi?0:1]}</p>}
                     {canDownload && <button onClick={()=>mobileAction("voice",{op:"download",lang}).catch(e=>warn(notice(e,vi)))}>{vi?"Tải gói tiếng Việt":"Download English speech pack"}</button>}
                   </>}
-                  <button onClick={()=>void waitForWake(true)}>{vi?"Thử nói “Hi Tét”":"Test “Hi Tét”"}</button>
+                  <p>{vi?"Thử nhận dạng một câu. TEC không chạy lệnh hay lưu kết quả vào lịch sử.":"Test one phrase. TEC won’t run the command or save it to history."}
+                    {android && (vi?" Dịch vụ giọng nói Android có thể dùng mạng.":" Android speech services may use the network.")}</p>
+                  <button disabled={!idle && !probing} onClick={()=>probing?probe.current?.abort():void testCommand()}>
+                    {probing?(vi?"Hủy thử":"Cancel test"):(vi?"Thử nhận dạng lệnh":"Test command recognition")}
+                  </button>
+                  {probeResult && <p role="status" style={{overflowWrap:"anywhere"}}>{probeResult}</p>}
+                  <button disabled={!idle} onClick={()=>void waitForWake(true)}>{vi?"Thử nói “Hi Tét”":"Test “Hi Tét”"}</button>
                   <p>{vi?"Chỉ thử trong TEC · 5 phút. Câu gọi được xử lý trên máy. Lệnh tiếp theo dùng dịch vụ nhận dạng thông thường.":"In-app session · 5 minutes. Wake detection is local. Follow-up commands use normal speech recognition."}</p>
                   {text.trim() || pc || activeTask ? <p>{vi?"Hãy hoàn tất bản nháp, kết thúc tác vụ và chọn thiết bị này.":"Finish drafts and tasks and select this device first."}</p>:
                     <button onClick={()=>void waitForWake()}>{vi?"Bắt đầu chờ “Hi Tét”":"Listen for “Hi Tét”"}</button>}
