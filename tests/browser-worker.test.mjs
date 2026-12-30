@@ -40,3 +40,18 @@ test('worker survives transport errors, waits for stable destination and never r
   assert.equal(scans,4)
   assert.equal(calls,3)
 })
+
+test('a same-origin route change while waiting for YouTube aborts discovery',async()=>{
+  const url='https://www.youtube.com';
+  const location={origin:url,href:url+'/'};
+  let waits=0;
+  const context=vm.createContext({
+    location,performance:{timeOrigin:1},innerHeight:800,scrollY:0,
+    document:{visibilityState:'visible',querySelectorAll:()=>[],documentElement:{scrollHeight:500}},
+    setTimeout(fn){waits++;location.href=url+'/watch?v=abcdefghijk';fn()}
+  });
+  const body=source.slice(source.indexOf('async function operate(job)'));
+  const operate=vm.runInContext(body.slice(0,body.indexOf('\n}')+2)+';operate',context);
+  await assert.rejects(operate({origin:url,firstVideo:true}));
+  assert.equal(waits,1);
+});

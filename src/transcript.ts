@@ -52,6 +52,8 @@ function exactTarget(name:string,apps:string[]){
 
 // Spoken names are matched only inside a launch/close command, never free dictation.
 export const profiles = [
+  {names:["Messenger"], aliases:["mess","mét sen giơ","mét sen gơ","mét sên giơ","mes sen ger","mesenger"]},
+  {names:["YouTube"], aliases:["you tube","du túp","iu túp","diu túp","yu túp"]},
   {names:["Google Chrome","Chrome"], aliases:["crome","krome","crowm","crôm","cờ rôm","gô gồ crôm","google crome","google krome","gô gồ cờ rôm","crowme"]},
   {names:["Zalo"], aliases:["xalo","dalo","nalow","za low","taro","gia lô","za lô","xa lô","da lô","zallow","zalo app"]},
   {names:["LinkedIn"], aliases:["linked in","link in","link tin","link it in","link din","linh đin","lin ken in","linkden","linkedin app"]},
@@ -133,7 +135,7 @@ export function voiceCommand(raw:string,apps:string[],remote=false,site?:(s:stri
   const vi=/^(mo|ma|mu|bat)$/.test(match[1]);
   const verb=vi?"Mở ":"Open ";
   const name=match[2].replace(/^(?:(?:cho toi|giup toi|cho minh|giup minh|ung dung|phan mem|the app|application|app|up) )+/,"")
-    .replace(/ (?:please|for me|nhe|nha|giup toi|cho toi)$/,"");
+    .replace(/ (?:please|for me|nhe|nha|giup toi|cho toi|len giup toi|len giup minh|di)$/,"");
   if(!name || /\b(and|then|roi|va|playlist|playlists)\b/.test(name))return text;
   // An actual installed name always wins over a similar-sounding alias.
   const literal=apps.filter(a=>fold(a)===name);
@@ -200,4 +202,23 @@ export function corroborateOpen(raw:string, alternatives:string[], exact:(s:stri
     if(alt && fold(alt[1])===target && exact(option))return option;
   }
   return raw;
+}
+
+// Correct only a simple local launch. A second hypothesis must independently
+// name exactly one installed target and sound like the first reading.
+export function vietnameseLaunch(raw:string, alternatives:string[], exact:(line:string)=>boolean){
+  function target(line:string){
+    const name=line.trim().match(/^(?:mở|bật|vào)\s+([\p{L}\p{M}\d -]{2,48})[.!?…]*$/iu)?.[1];
+    if(!name || /\b(?:khong|dung|cho|gui|tin nhan|chat|voi|va|roi|sau do|xoa|tren|goi|tim|dong|thu|may tinh|video|nhac)\b/.test(fold(name)))return "";
+    return compact(fold(name));
+  }
+  const key=target(raw);
+  if(key.length<5 || exact(raw) || hasCustomAlias(raw.trim().replace(/^\S+\s+/u,"")))return raw;
+  const hits=new Map<string,string>();
+  for(const line of alternatives.slice(0,4)){
+    const next=target(line);
+    if(next && key[0]===next[0] && distance(key,next)<=Math.min(2,Math.floor(key.length/5)) && exact(line))
+      hits.set(line.trim().replace(/^\S+\s+/u,"").toLowerCase(),line);
+  }
+  return hits.size===1 ? [...hits.values()][0] : raw;
 }

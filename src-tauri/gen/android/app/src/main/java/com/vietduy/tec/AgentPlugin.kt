@@ -192,14 +192,16 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
     private fun component(info:android.content.pm.ResolveInfo)=launcherComponent(info)
     @Command
     fun installed(call:Invoke){
-        val rows=org.json.JSONArray()
-        for(info in launchers().distinctBy{component(it)}){
-            rows.put(org.json.JSONObject().apply{
-                put("name",info.loadLabel(host.packageManager).toString())
-                put("id",component(info).flattenToString())
-            })
+        kotlin.concurrent.thread(name="TEC app index"){
+            runCatching {
+                val rows=org.json.JSONArray()
+                for(entry in AppIndex.read(host)){
+                    rows.put(org.json.JSONObject().put("name",entry.name)
+                        .put("id",entry.component.flattenToString()))
+                }
+                JSObject().apply{put("apps",rows)}
+            }.onSuccess{call.resolve(it)}.onFailure{call.reject("APP_CATALOG")}
         }
-        call.resolve(JSObject().apply{put("apps",rows)})
     }
 
     @Command
@@ -439,7 +441,11 @@ internal fun launchIntent(host:android.content.Context,target:String,raw:String)
     val query = Uri.encode(raw)
     return when (target) {
         "app" -> {
-            val match=launcherApps(host).find{launcherComponent(it).flattenToString()==raw}
+            val component=android.content.ComponentName.unflattenFromString(raw) ?: return null
+            if(component.packageName==host.packageName)return null
+            val match=host.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(component.packageName),0
+            ).singleOrNull{it.activityInfo.exported && it.activityInfo.enabled && launcherComponent(it)==component}
                 ?: return null
             // Use launcher task semantics and refresh Messenger's launcher alias.
             val pkg=match.activityInfo.packageName

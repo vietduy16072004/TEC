@@ -79,6 +79,7 @@ class WakeListener:Service(){
 
     private fun openPanel(assistant:TecVoiceService){
         val id=++nextId
+        timing("panel-request")
         requestedAt=SystemClock.elapsedRealtime()
         pending=id
         lastResult=""

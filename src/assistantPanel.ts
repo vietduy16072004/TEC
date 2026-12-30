@@ -1,6 +1,6 @@
 import { sendPath } from "./SendIcon";
 import { command, naturalLine, playerFor, destination, selectionCommand, firstChat, firstVideo, quickTarget, transport, website } from "./commands";
-import { voiceCommand } from "./transcript";
+import { voiceCommand, vietnameseLaunch } from "./transcript";
 
 import { animateWave } from "./wave";
 declare const TecSession: {request(id:number, op:string, arg:string):void};
@@ -71,6 +71,7 @@ const sync=()=>{send.disabled=sending||(!listening&&!input.value.trim());mic.cla
 };
 new ResizeObserver(sync).observe(input);
 let countdown=0,deadline=0,spoken="",skipAuto=false;
+let lastVoice=0;
 const comparable=(s:string)=>s.trim().toLowerCase().replace(/[.!?…]+$/u,"");
 function countVoice(key:number,final:boolean){
   const draft=input.value, line=naturalLine(draft);
@@ -79,12 +80,18 @@ function countVoice(key:number,final:boolean){
     unqueue();spoken="";return;
   }
   if(comparable(draft)!==spoken){
-    spoken=comparable(draft);deadline=Date.now()+1000;
+    spoken=comparable(draft);
+    const possibleChain=/^(?:open|launch|mở|bật) (?:mess|messenger|youtube|zalo|ab|apexbolt)[.!?…]*$/iu.test(line);
+    deadline=Date.now()+(!final && possibleChain?1200:1000);
   }else if(!final && countdown)return;
+  else if(final)deadline=Math.min(deadline,Date.now()+1000);
   unqueue();
   let requestedStop=false;
   const tick=()=>{
     if(id!==key||document.hidden||comparable(input.value)!==spoken){unqueue();return}
+    // If the user continues speaking, defer the automatic stop while waiting
+    // for the next partial. Cap the extension so noise cannot hold it open.
+    if(!final && Date.now()>=deadline && Date.now()<deadline+1200 && Date.now()-lastVoice<320)return;
     const seconds=Math.ceil((deadline-Date.now())/1000);
     if(seconds<=0 && final){unqueue();run();return}
     if(seconds<=0 && !requestedStop){
@@ -107,7 +114,7 @@ function unqueue(){
 const stop=()=>{unqueue();clearTimeout(timer);listening=false;sending=false;sync()};
 const cancel=()=>{if(listening)request("cancel");stop()};
 function start(){
-  unqueue();spoken="";skipAuto=false;
+  unqueue();spoken="";skipAuto=false;lastVoice=0;
   sequence++;get("review").hidden=true;get("players").hidden=true;
   queued="";clearTimeout(timer);sending=false;input.blur();input.value="";info.textContent="";grant.hidden=true;
   listening=true;sync();
@@ -220,10 +227,17 @@ function run(){
   }
   pending=line;sending=true;sync();request("run",result);
 }
-function voiceFrame(key:number,frame:{phase:string,level?:number,text?:string,error?:string}){
+function voiceFrame(key:number,frame:{phase:string,level?:number,text?:string,error?:string,alternatives?:string[]}){
   if(id!==key||!listening)return;
   clearTimeout(timer);
   level=frame.level??0;
+  if(frame.phase==="listening" && level>=0.35)lastVoice=Date.now();
+  if(vi && ready && frame.phase==="done" && frame.text && frame.alternatives?.length){
+    frame.text=vietnameseLaunch(frame.text,frame.alternatives,line=>{
+      const action=command(line);
+      return action.target==="app" && names.filter(n=>n.toLowerCase()===action.query?.toLowerCase()).length===1;
+    });
+  }
   if(frame.text){input.value=frame.text;sync();if(frame.phase!=="done" && !frame.error)countVoice(key,false)}
   if(frame.phase==="done"||frame.error){
     const submit=sending;stop();input.placeholder=vi?"Nhập lệnh…":"Type a command…";

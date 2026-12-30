@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { cleanSpeech, speechPreview, corroborateOpen } from "./transcript";
+import { cleanSpeech, speechPreview, corroborateOpen, vietnameseLaunch } from "./transcript";
 type Frame = {
   phase?: string;
   level?: number;
@@ -54,7 +54,9 @@ export async function record(
   let rawPreview="", revision=catalogRevision();
   const resolveFinal=(frame:Frame)=>{
     const line=frame.text || "";
-    if(lang!=="en" || !line)return line;
+    if(!line || wakeOnly)return line;
+    if(lang==="vi")return phone?vietnameseLaunch(line,frame.alternatives??[],exactLaunch):line;
+    if(lang!=="en")return line;
     return corroborateOpen(line,phone ? frame.alternatives??[] : [rawPreview],exactLaunch);
   };
   // Whisper can take longer than one poll. Keep stop and cancel responsive.
@@ -117,7 +119,9 @@ export async function record(
         if (level.current >= 0.035) lastSound=Date.now();
         const quietMs = Date.now()-lastSound;
         // Give a nearly finished preview a chance to avoid a second model run.
-        if (lastSound && candidate && quietMs>=620 && (!inFlight || quietMs>=1000) && quick(candidate)) stop=true;
+        const chainStart=/^(?:open|launch|mở|bật|vào) (?:mess|messenger|youtube|zalo|ab|apexbolt)[.!?…]*$/iu.test(candidate.trim());
+        const pause=chainStart?950:520;
+        if (lastSound && candidate && quietMs>=pause && (!inFlight || quietMs>=1000) && quick(candidate)) stop=true;
       }
       if(wakeOnly && !phone && !stopping){
         if(level.current>=.035)lastSound=Date.now();

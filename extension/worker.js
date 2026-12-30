@@ -131,6 +131,7 @@ async function execute(s, job) {
 }
 
 async function operate(job) {
+  const initialPage=location.href;
   const key = text => text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase()
     .replace(/đ/g,"d").replace(/[^\p{L}\p{N}]+/gu," ").trim();
   const wanted = key(job.contact || "");
@@ -150,6 +151,7 @@ async function operate(job) {
   const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
   let visibleLinks = [], selected = "";
   function scan() {
+    if ((job.firstChat || job.firstVideo) && location.href!==initialPage) throw Error();
     if (
       location.origin !== job.origin ||
       document.visibilityState !== "visible"
@@ -255,6 +257,11 @@ async function operate(job) {
   if ((job.firstChat || job.firstVideo) && !job.pick) {
     const empty = {scope:"",controls:[],verified:false};
     scan();
+    // A single-page navigation may have mounted the shell before its results.
+    for(let retry=0;retry<4 && !visibleLinks.length;retry++){
+      await wait(100);
+      scan();
+    }
     if (!visibleLinks.length && job.firstVideo) {
       // A large ad can fill the viewport. Only scroll the YouTube feed.
       for (let i=0;i<3 && !visibleLinks.length;i++) {

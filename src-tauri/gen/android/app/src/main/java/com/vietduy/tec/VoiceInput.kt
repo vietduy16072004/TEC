@@ -135,6 +135,7 @@ class InlineSpeech(private val host:android.content.Context) {
             engine=recognizer
             recognizer.setRecognitionListener(object:RecognitionListener{
                 override fun onReadyForSpeech(params:Bundle?) {
+                    if(engine===recognizer) timing("speech-ready")
                     if(engine===recognizer && phase=="starting"){
                         phase="listening"
                     }
@@ -146,8 +147,9 @@ class InlineSpeech(private val host:android.content.Context) {
                     if(engine!==recognizer) return
                     val matches=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val value=matches?.firstOrNull()?.trim()
-                    if(lang.startsWith("en")) alternatives=org.json.JSONArray(matches.orEmpty().drop(1).take(4))
+                    alternatives=org.json.JSONArray(matches.orEmpty().drop(1).take(4))
                     if(value.isNullOrEmpty()) return fail("MIC_TIMEOUT")
+                    timing("speech-final")
                     transcript=value
                     release()
                     phase="done"
@@ -170,7 +172,7 @@ class InlineSpeech(private val host:android.content.Context) {
                 override fun onRmsChanged(rmsdB:Float){if(engine===recognizer) volume=(rmsdB/10.0).coerceIn(0.0,1.0)}
                 override fun onBufferReceived(buffer:ByteArray?){}
                 override fun onEndOfSpeech(){
-                    if(engine===recognizer && phase!="processing") processing()
+                    if(engine===recognizer && phase!="processing"){timing("speech-end");processing()}
                 }
                 override fun onEvent(eventType:Int,params:Bundle?){}
             })
@@ -179,14 +181,15 @@ class InlineSpeech(private val host:android.content.Context) {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,420L)
-            if(lang.startsWith("en")) speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
+            speechIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5)
             if(Build.VERSION.SDK_INT>=33) {
                 val common=listOf("Spotify","YouTube","Chrome","Zalo","Facebook","Messenger","TEC","LinkedIn","TikTok","File Explorer","Excel","Word","Apexbolt")
                 val hints=if(lang.startsWith("en")) common + listOf("Open","Launch","Close","Search") else common + listOf("mở phiên chat đầu tiên","dừng nhạc","tắt nhạc","mở video đầu tiên")
-                val apps=if(!appHints) hints else hints + (knownApps?.take(150)?.map { it.take(50) } ?: host.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
-                    .map { it.loadLabel(host.packageManager).toString().take(50) }.distinct().take(150))
+                val available=knownApps?.takeIf{it.isNotEmpty()} ?: AppIndex.hints()
+                val apps=if(!appHints) hints else (hints+available.map{it.take(50)}).distinct().take(150)
                 speechIntent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,ArrayList(apps))
             }
+            timing("speech-request")
             recognizer.startListening(speechIntent)
             if(host !is MainActivity){
                 handler.postDelayed(startupTimeout,5000)

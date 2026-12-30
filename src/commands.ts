@@ -126,8 +126,9 @@ export function commandLine(raw:string) {
 
 export function naturalLine(raw:string) {
   // Only remove polite prefixes when the next word is an action.
-  return commandLine(raw.normalize("NFC")).replace(/^(?:(?:tec ơi|hey tec|này tec|bạn có thể|mình muốn|cho mình|giúp mình|could you|can you|please|làm ơn|vui lòng)[\s,.:!?]+)+(?=(?:mở|bật|vào|phát|dừng|tạm dừng|chuyển|open|launch|play|pause|resume|next|previous)(?:\s|[.!?]|$))/iu,"")
+  return commandLine(raw.normalize("NFC")).replace(/^(?:(?:tec ơi|hey tec|này tec|bạn có thể|mình muốn|tôi muốn|cho mình|giúp mình|could you|can you|please|làm ơn|vui lòng)[\s,.:!?]+)+(?=(?:mở|bật|vào|phát|dừng|tạm dừng|chuyển|open|launch|play|pause|resume|next|previous)(?:\s|[.!?]|$))/iu,"")
     .replace(/^(?:vào|truy cập ứng dụng|mở hộ|mở giùm)(?: cho)?(?: mình| tôi)?\s+/iu,"Mở ")
+    .replace(/^(mở|bật) (mess|messenger|zalo|youtube|ab|apexbolt) (?:lên )?(?:đi|giúp tôi|giúp mình|nhé|nha)[.!?…]*$/iu,"$1 $2")
     .replace(/^(?:bring up|pull up)\s+/iu,"Open ")
     .replace(/^(play|pause|resume|next|previous|phát tiếp|phát nhạc|tạm dừng|bài tiếp theo|bài trước) (?:please|giúp mình|giúp tôi|đi|nhé|nha)[.!?]*$/iu,"$1");
 }
@@ -174,9 +175,18 @@ export function firstVideo(text:string){
 // Only combine an explicit app launch with a selection valid for that app.
 export function selectionCommand(text:string){
   const line=naturalLine(text).replace(/\s+/g," ");
-  const pair=line.match(/^(?:mở|bật|vào|open) (youtube|messenger|ab|apexbolt|zalo),? (?:và|rồi|sau đó|and|then) (.+)$/iu);
-  const action=pair?.[2]??line;
-  const app=pair?.[1].toLowerCase().replace(/^apexbolt$/,"ab");
+  const pair=line.match(/^(?:mở|bật|vào|open) (youtube|messenger|mess|ab|apexbolt|zalo)[,….]*\s+(?:(?:và|rồi|sau đó|and|then)\s+)?(.+)$/iu);
+  let action=pair?.[2]??line;
+  const app=pair?.[1].toLowerCase().replace(/^apexbolt$/,"ab").replace(/^mess$/,"messenger");
+  if(app==="youtube")action=action.replace(/^(?:xem|coi|phát) video đầu(?: tiên)?(?: đi| nhé)?[.!?…]*$/iu,"mở video đầu tiên");
+  if(app && app!=="youtube" && !chatSelection(action)){
+    const person=action.match(/^(?:kiếm|tìm(?: kiếm)?) (.+)$/iu)?.[1];
+    if(person && !/^(?:video|ảnh|app|ứng dụng|tin nhắn|chat|cuộc|phiên|thứ|số|nhạc|trên|\d)(?: |$)/iu.test(person) &&
+        !/(?:^| )(?:không|đừng|mở|gọi|gửi|rồi|và|sau đó|xóa|xoá|nhắn|trên|tắt|đóng|chuyển|bật)(?: |$)/iu.test(person))
+      action="mở tin nhắn "+person;
+  }
+  if(app && app!=="youtube" && /^mở (?:cái|mục) (?:thứ |số )?(?:[1-9]\d?|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)[.!?…]*$/iu.test(action))
+    action=action.replace(/^mở (?:cái|mục)/iu,"mở tin nhắn");
   if(firstVideo(action) && (!app||app==="youtube"))
     return {target:"firstVideo",query:app??"",launch:!!app};
   const chat=chatSelection(action), suffix=chatApp(action);

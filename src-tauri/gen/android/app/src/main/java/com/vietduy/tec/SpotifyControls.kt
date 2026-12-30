@@ -131,7 +131,7 @@ class SpotifyControls : AccessibilityService() {
                     return@runCatching "missing"
                 val rows=selectionRows(visible.filter{it.isVisibleToUser},chat,pkg)
                 if(rows.isEmpty() && retries< (if(launch && originalWindow==null) 12 else 2))return@runCatching "retry"
-                if(originalWindow==null)originalWindow=root.windowId
+                if(originalWindow==null){timing("target-observed");originalWindow=root.windowId}
                 val list=rows.firstOrNull()?.let{row->
                     generateSequence(row.node.parent){it.parent}.take(12).firstOrNull{
                         it.isScrollable && it.packageName?.toString()==pkg && it.box().height()>it.box().width()/2

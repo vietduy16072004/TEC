@@ -263,6 +263,9 @@ pub fn run() {
         ]);
     builder
         .setup(|app| {
+            // Warm the existing bounded catalog off the UI thread before the first voice command.
+            #[cfg(windows)]
+            tauri::async_runtime::spawn_blocking(|| { let _ = catalog::windows_list(); });
             let mut dir = app.path().app_local_data_dir()?;
             if option_env!("TEC_PRODUCTION_URL").is_none() {
                 dir.push("Sandbox");

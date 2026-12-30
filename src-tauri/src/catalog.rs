@@ -72,7 +72,7 @@ pub fn resolve(list: &[App], name: &str) -> Result<String, String> {
     Ok(first.id.clone())
 }
 #[cfg(windows)]
-fn windows_list() -> Result<Vec<App>, String> {
+pub(crate) fn windows_list() -> Result<Vec<App>, String> {
     windows_catalog(false)
 }
 #[cfg(windows)]

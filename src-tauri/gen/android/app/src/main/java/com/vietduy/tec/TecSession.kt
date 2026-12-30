@@ -147,7 +147,8 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         panel.postVisualStateCallback(key.toLong(), object : WebView.VisualStateCallback() {
             override fun onComplete(requestId: Long) {
                 if (visible && generation == key) {
-                    panel.visibility = View.VISIBLE
+                    timing("panel-visible")
+                panel.visibility = View.VISIBLE
                     WakeListener.current?.panelShown(wakeId)
                 }
             }
@@ -168,13 +169,13 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
     }
 
     private fun readApps(): Map<String, String> {
-        val rows = launcherApps(host).distinctBy { launcherComponent(it) }
-        return rows.groupBy { it.loadLabel(host.packageManager).toString().trim() }
+        val rows = AppIndex.read(host)
+        return rows.groupBy { it.name }
             .mapNotNull { (name, matches) ->
                 val app = matches.singleOrNull() ?: matches.singleOrNull {
-                    name.equals("Messenger", true) && it.activityInfo.packageName == "com.facebook.orca"
+                    name.equals("Messenger", true) && it.component.packageName == "com.facebook.orca"
                 } ?: return@mapNotNull null
-                name to launcherComponent(app).flattenToString()
+                name to app.component.flattenToString()
             }.toMap()
     }
 
@@ -193,6 +194,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
                     runCatching{UnlockCommand.ask(host){TecVoiceService.current?.resumeCommand(arg)}}
                     return
                 }
+                timing("confirm")
                 val cmd = JSONObject(arg)
                 val target = cmd.optString("target")
                 val query = cmd.optString("query")
@@ -206,6 +208,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
                     if(launch){
                         val intent=service.selectionIntent(target=="firstChat",query)
                         if(intent==null || runCatching{
+                                timing("launch-request")
                                 service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
                             }.onFailure{android.util.Log.w("TecSession","Launch failed: "+it.javaClass.simpleName)}.isFailure){
                             panel.evaluateJavascript("completed($generation,false)",null)
@@ -258,6 +261,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
                 }
                 try {
                     if (intent == null) throw android.content.ActivityNotFoundException()
+                    timing("launch-request")
                     host.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     panel.evaluateJavascript("completed($generation,true)", null)
                     hide()
