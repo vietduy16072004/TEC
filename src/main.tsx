@@ -451,6 +451,8 @@ function App() {
   const wakeSession=useRef<AbortController|null>(null);
   const [canDownload,allowDownload]=useState(false);
   const [missingPack,setMissingPack]=useState("");
+  const [continuous,setContinuous]=useState(localStorage.keepWake==="true");
+  const [sleeping,setSleeping]=useState(false);
   const [backgroundWake,setBackgroundWake]=useState(false);
   const [wakeError,setWakeError]=useState("");
   const [assistantSelected,setAssistantSelected]=useState(false);
@@ -458,8 +460,8 @@ function App() {
   const [savedVoice,saveVoice]=useState("");
   useEffect(()=>{
     if(page!=="Settings" || !android || !native)return;
-    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean,wakeActive:boolean,wakeError:string}>("assistant",{status:true})
-      .then(r=>{setBackgroundWake(!!r.wakeActive);setWakeError(r.wakeError||"");setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
+    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean,wakeActive:boolean,sleeping:boolean,wakeError:string}>("assistant",{status:true})
+      .then(r=>{setBackgroundWake(!!r.wakeActive);setSleeping(!!r.sleeping);setWakeError(r.wakeError||"");setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
     check();
     const poll=section==="wake"?window.setInterval(check,2000):0;
     window.addEventListener("focus",check);
@@ -1130,7 +1132,7 @@ function App() {
     "Pair your devices in Space. On your phone, select the PC before sending a command.",
     "In Settings → Wake by voice, select Test and say “Hi Tét”."
   ];
-  const touchStart=useRef(0);
+  const touchStart=useRef<{x:number,y:number}|null>(null);
   if(compact===undefined)return null;
   // Prefer different installed speakers. Android often lists local and network copies.
   const sources=new Map<string,typeof voices[number]>();
@@ -1151,12 +1153,21 @@ function App() {
   ];
   const chooser=<button className="cloud-entry" onClick={()=>mobileAction("assistant",{settings:true}).catch(e=>warn(notice(e,vi)))}>
     <Settings2/><span>{vi?"Chọn trợ lý mặc định":"Choose default assistant"}<small>{assistantSelected?(vi?"Đang dùng TEC":"Using TEC"):(vi?"Ứng dụng mặc định → Trợ lý kỹ thuật số → TEC":"Default apps → Digital assistant → TEC")}</small></span><ArrowUpRight/></button>;
-  const walkthrough=<div className="guide" onTouchStart={e=>touchStart.current=e.touches[0].clientX}
-    onTouchEnd={e=>{const dx=touchStart.current-e.changedTouches[0].clientX;if(Math.abs(dx)>48)setStep(i=>(i+Math.sign(dx)+guide.length)%guide.length)}}>
+  const walkthrough=<div className="guide" onTouchStart={e=>{
+      const t=e.touches[0];
+      touchStart.current=e.touches.length===1?{x:t.clientX,y:t.clientY}:null;
+    }} onTouchCancel={()=>touchStart.current=null} onTouchEnd={e=>{
+      const start=touchStart.current;
+      touchStart.current=null;
+      if(!start)return;
+      const t=e.changedTouches[0],dx=start.x-t.clientX;
+      if(Math.abs(dx)>40 && Math.abs(dx)>Math.abs(start.y-t.clientY))
+        setStep(i=>(i+Math.sign(dx)+guide.length)%guide.length);
+    }}>
                 <GuideArt step={step} vi={vi}/>
                 <strong>{vi?"TEC làm được gì?":"What can TEC do?"}</strong>
                 <p aria-live="polite">{guide[step]}</p>
-                {guide.map((_,i)=><button key={i} aria-pressed={i===step} onClick={()=>setStep(i)}>{i+1}</button>)}
+                {guide.map((_,i)=><button key={i} type="button" aria-label={vi?`Hướng dẫn ${i+1} / ${guide.length}`:`Guide ${i+1} / ${guide.length}`} aria-pressed={i===step} onClick={()=>setStep(i)}/>)}
               </div>;
   const suggestions=<div className="suggestions">{samples.map(s=><button key={s} onClick={()=>draft(s)}><ArrowUpRight/>{s}</button>)}</div>;
   // Avoid flashing the full interface inside a newly created assistant window.
@@ -1921,11 +1932,21 @@ function App() {
                     {wakeError && <p role="alert">{notice(wakeError,vi)}</p>}
                   </>}
                   {android && <>{chooser}
-                    <p>{vi?"Bật để gọi “Hi Tét” khi đang dùng ứng dụng khác. Chờ bảng nổi rồi nói lệnh.":"Say “Hi Tét” while using another app. Wait for the panel before speaking a command."}</p>
-                    <p>{vi?"Cần Android 12+, micrô và TEC làm trợ lý mặc định. Khi bật, micrô chờ âm thanh và Android hiện chấm xanh. TEC chỉ phân tích câu gọi khi có âm thanh. Khóa máy để tạm dừng hoặc dừng từ thông báo.":"Requires Android 12+, microphone access and TEC as default assistant. Android shows the microphone indicator while waiting for sound. Wake recognition runs during sound and pauses when locked. Stop from the notification."}</p>
+                    <p>{vi?"Gọi “Hi Tét”, “Hi Téc”, “Tét”, “Téc” hoặc đánh vần T-A-C, T-E-C. Chờ bảng nổi rồi nói lệnh.":"Say “Hi Tét”, “Hi Téc”, “Tét”, “Téc” or spell T-A-C or T-E-C. Wait for the panel before speaking."}</p>
+                    <p>{vi?"Cần Android 12+, quyền micrô và TEC làm trợ lý mặc định. TEC tạm dừng khi khóa máy, gọi điện hoặc phát nội dung đa phương tiện. Chấm xanh cho biết micrô đang hoạt động.":"Requires Android 12+, microphone access and TEC as default assistant. Listening pauses during calls, media playback and screen lock. Android indicates microphone use in green."}</p>
+                    <label className="wake-switch">{vi?"Tiếp tục nghe khi yên lặng":"Keep listening in silence"}
+                      <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe liên tục":"Continuous listening"} aria-checked={continuous} onClick={async()=>{
+                        try{
+                          if(backgroundWake)await mobileAction("assistant",{backgroundWake:true,continuous:!continuous,lang});
+                          localStorage.keepWake=String(!continuous);setContinuous(!continuous);
+                        }catch(e){warn(notice(e,vi))}
+                      }}><i/></button>
+                    </label>
+                    {!continuous && <p>{vi?"Sau 60 giây yên lặng, TEC tắt micrô và không nghe được câu gọi. Chạm thông báo TEC, mở khóa máy hoặc gọi trợ lý bằng nút để nghe lại.":"After 60 seconds of silence the microphone turns off. Tap the TEC notification, unlock the phone or use the assistant button to resume."}</p>}
+                    {sleeping && backgroundWake && <button onClick={()=>mobileAction("assistant",{backgroundWake:true,continuous,lang}).catch(e=>warn(notice(e,vi)))}>{vi?"Micrô đã tắt · Nghe lại":"Microphone off · Resume listening"}</button>}
                     <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
                       <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={async()=>{
-                        try{await mobileAction("assistant",{backgroundWake:!backgroundWake,lang});setBackgroundWake(!backgroundWake);warn("")}
+                        try{await mobileAction("assistant",{backgroundWake:!backgroundWake,continuous,lang});setBackgroundWake(!backgroundWake);warn("")}
                         catch{warn(vi?"Chọn TEC làm trợ lý, cấp quyền micrô và thử nhận dạng trên máy trước.":"Select TEC, allow microphone access and test on-device speech first.")}
                       }}><i/></button>
                     </label>

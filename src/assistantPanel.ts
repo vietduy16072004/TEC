@@ -22,7 +22,8 @@ input::placeholder{color:#c8cce1}
 #mic.live{background:#cc3a65;box-shadow:0 0 16px #ff618f66}
 #send:disabled{background:#ffffff12;color:#999eb8}
 #info{color:#dde3ff;font-size:14px;line-height:1.5;margin:0 6px 10px}
-#info:empty{display:none}
+#transcript{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24vh;overflow-y:auto;font-size:13px;line-height:1.45;color:#bccef3;margin:0 6px 10px}
+#transcript:empty,#info:empty{display:none}
 #players button{font-size:14px;color:#adcfff;border-radius:12px}#grant{font-size:15px;color:#b7caff}
 canvas{display:block;width:calc(100% - 76px);height:38px;margin:0 auto 4px}
 .wrap{position:relative;width:100%;min-width:0}
@@ -52,7 +53,7 @@ body.awake:after{content:"";position:fixed;inset:0;pointer-events:none;border-ra
 </style>
 <div class="wrap"><aside id="ideas"></aside>
 <main><header><button hidden style="display:none" id="expand"></button><button id="close">×</button></header><canvas aria-hidden="true"></canvas>
-<div id="info" role="status"></div><button hidden id="grant"></button>
+<div id="info" role="status"></div><div id="transcript" dir="auto"></div><button hidden id="grant"></button>
 <button hidden id="review" style="font-size:15px;border-radius:12px"></button><div hidden id="players"><button>Spotify</button><button>YouTube Music</button><button>Zing MP3</button></div>
 <form><button type="button" id="mic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v5"/></svg></button>
 <input autocomplete="off" maxlength="300"/><button id="send" disabled>
@@ -64,7 +65,11 @@ const send=get("send") as HTMLButtonElement;
 const mic=get("mic"),info=get("info"),grant=get("grant");
 let id=0, names:string[]=[], vi=false, listening=false, sending=false, timer=0, pending="";
 const request=(op:string,arg:object={})=>TecSession.request(id,op,JSON.stringify(arg));
-const sync=()=>{send.disabled=sending||(!listening&&!input.value.trim());mic.classList.toggle("live",listening)};
+const preview=get("transcript");
+const sync=()=>{send.disabled=sending||(!listening&&!input.value.trim());mic.classList.toggle("live",listening);
+  preview.textContent=input.scrollWidth>input.clientWidth || input.value.length>24 ? input.value : "";
+};
+new ResizeObserver(sync).observe(input);
 let countdown=0,deadline=0,spoken="",skipAuto=false;
 const comparable=(s:string)=>s.trim().toLowerCase().replace(/[.!?…]+$/u,"");
 function countVoice(key:number,final:boolean){
@@ -139,7 +144,7 @@ function beginPanel(key:number,listen=true){
     input.placeholder=vi?"Nhập lệnh…":"Type a command…";
   }
 }
-function endPanel(){dispose?.();root.classList.remove("awake");queued="";stop();input.blur();input.value="";pending="";id=0}
+function endPanel(){dispose?.();root.classList.remove("awake");queued="";stop();input.blur();input.value="";preview.textContent="";pending="";id=0}
 function remember(){
   if(pending) localStorage.setItem("tec.panel.history."+Date.now(),pending);
   pending="";

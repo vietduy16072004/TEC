@@ -57,7 +57,8 @@ test("stop playback, wake pronunciations and conversation intents",()=>{
 
 test("Hi Tét is a standalone wake phrase",()=>{
   assert.equal(wakePhrase("HI TÉT!".normalize("NFD")),"");
-  for(const phrase of ["Này Tét","Tét ơi","Hi TEC","Hey TEC, play","Hi Tét mở AB","Hi Tết"])assert.equal(wakePhrase(phrase),undefined);
+  for(const phrase of ["Hi TEC","Hi Téc","TÉT","TÉC","T-A-C","T-E-C","tê e xê","T A C"])assert.equal(wakePhrase(phrase),"");
+  for(const phrase of ["Này Tét","Tét ơi","Tết","Tét mở app","Hey TEC, play","Hi Tét mở AB","Hi Tết"])assert.equal(wakePhrase(phrase),undefined);
 });
 
 test("chat positions and explicit names survive app qualifiers",()=>{

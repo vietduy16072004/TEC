@@ -79,8 +79,12 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
                     call.reject("WAKE_REQUIREMENTS");return@runOnUiThread
                 }
                 try {
+                    if(android.os.Build.VERSION.SDK_INT>=33 && WakeListener.current==null &&
+                        host.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                        host.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),4820)
+                    }
                     WakeListener.problem=""
-                    host.startForegroundService(Intent(host,WakeListener::class.java).putExtra("lang",language(call)))
+                    host.startForegroundService(Intent(host,WakeListener::class.java).putExtra("lang",language(call)).putExtra("continuous",call.getArgs().optBoolean("continuous")))
                     call.resolve(JSObject())
                 } catch(_:Exception){call.reject("WAKE_REQUIREMENTS")}
                 return@runOnUiThread
@@ -122,7 +126,7 @@ class AgentPlugin(private val host: Activity) : Plugin(host) {
             }
             if(call.getArgs().optBoolean("status")){
                 val selected=android.provider.Settings.Secure.getString(host.contentResolver,"voice_interaction_service")
-                call.resolve(JSObject().apply{put("wakeActive",WakeListener.current!=null);put("wakeError",WakeListener.problem);put("selected",selected?.substringBefore("/")==host.packageName);put("canDownload",android.os.Build.VERSION.SDK_INT>=33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host))})
+                call.resolve(JSObject().apply{put("wakeActive",WakeListener.current!=null);put("sleeping",WakeListener.current?.sleeping==true);put("wakeError",WakeListener.problem);put("selected",selected?.substringBefore("/")==host.packageName);put("canDownload",android.os.Build.VERSION.SDK_INT>=33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(host))})
                 return@runOnUiThread
             }
             val requested=main.assistRequested

@@ -141,7 +141,7 @@ export function destination(text:string) {
   return {remote:!!match,line:match?.[1]??text};
 }
 export function wakePhrase(text:string) {
-  return /^hi\s+tét[.!?…]*$/iu.test(text.normalize("NFC").trim())?"":undefined;
+  return /^(?:(?:hi\s+)?(?:tét|téc|tec)|t[\s.-]+[ae][\s.-]+c|tê\s+[aeê]\s+(?:xê|cờ)|ti\s+[ia]\s+(?:xi|si))[.!?…]*$/iu.test(text.normalize("NFC").trim())?"":undefined;
 }
 export function chatApp(text:string){
   const app=text.trim().match(/\s+(?:trên |của |trong |on |in )?(ab|apexbolt|messenger|zalo)[.!?…]*$/iu)?.[1];

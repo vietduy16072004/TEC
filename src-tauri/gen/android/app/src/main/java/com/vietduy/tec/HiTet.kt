@@ -38,14 +38,22 @@ internal object HiTet {
         audio=null
         worker.execute{if(owner==null){model?.close();model=null}}
     }
-    @Synchronized fun start(token:Any,context:Context,done:(Boolean)->Unit){
+    @Synchronized fun start(token:Any,context:Context,sleepOnSilence:Boolean=false,done:(String?)->Unit){
         owner?.let{stop(it)}
         owner=token
         worker.execute{
             if(owner!==token)return@execute
             val match=runCatching{
-                // Vietnamese spelling of the English greeting, followed by Tét.
-                val recognizer=Recognizer(load(context),16000f,"""["hai tét","hi tét","[unk]"]""")
+                val phrases=mapOf(
+                    "hai tét" to "Hi Tét", "hi tét" to "Hi Tét", "hai téc" to "Hi Téc", "hi téc" to "Hi Téc",
+                    "tét" to "Tét", "téc" to "Téc", "tec" to "TEC",
+                    "tê a xê" to "T-A-C", "tê a cờ" to "T-A-C", "ti a xi" to "T-A-C",
+                    "tê e xê" to "T-E-C", "tê ê xê" to "T-E-C", "tê e cờ" to "T-E-C",
+                    "ti i xi" to "T-E-C", "ti i si" to "T-E-C"
+                )
+                // Give the decoder alternatives for common near misses.
+                val grammar=org.json.JSONArray(phrases.keys+listOf("tết","tiệc","hai tết","[unk]"))
+                val recognizer=Recognizer(load(context),16000f,grammar.toString())
                 try {
                     recognizer.setWords(true)
                     val mic=synchronized(this){
@@ -58,6 +66,7 @@ internal object HiTet {
                     val recent=java.util.ArrayDeque<ShortArray>()
                     var noise=45.0
                     var tail=0
+                    var quietSamples=0
                     while(owner===token){
                         val count=mic.read(data,0,data.size)
                         check(count>0)
@@ -67,6 +76,10 @@ internal object HiTet {
                         val audible=rms>maxOf(60.0,noise*2.3)
                         if(!audible)noise=noise*.95+rms*.05
                         else noise=minOf(650.0,noise*.996+rms*.004)
+                        if(sleepOnSilence){
+                            quietSamples=if(audible)0 else quietSamples+count
+                            if(quietSamples>=60*16000)return@runCatching ""
+                        }
                         if(audible)tail=26
                         if(tail==0){
                             if(recent.size==5)recent.removeFirst()
@@ -83,13 +96,17 @@ internal object HiTet {
                             continue
                         }
                         val frame=JSONObject(recognizer.result)
-                        if(frame.optString("text") !in listOf("hai tét","hi tét"))continue
+                        val text=frame.optString("text")
+                        val phrase=phrases[text]?:continue
                         val words=frame.optJSONArray("result")?:continue
-                        if(words.length()==2 && (0..1).all{words.getJSONObject(it).optDouble("conf",0.0)>=0.80})return@runCatching true
+                        if(words.length()!=text.split(" ").size)continue
+                        val threshold=if(words.length()==1)0.96 else 0.80
+                        if((0 until words.length()).all{words.getJSONObject(it).optDouble("conf",0.0)>=threshold})
+                            return@runCatching phrase
                     }
-                    false
+                    null
                 } finally {recognizer.close()}
-            }.getOrDefault(false)
+            }.getOrNull()
             main.post{if(owner===token){stop(token);done(match)}}
         }
     }

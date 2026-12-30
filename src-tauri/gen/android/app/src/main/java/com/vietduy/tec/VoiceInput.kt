@@ -119,7 +119,7 @@ class InlineSpeech(private val host:android.content.Context) {
             phase="listening"
             HiTet.start(key,host.applicationContext){ok->
                 if(test===key){
-                    if(ok){release();transcript="Hi Tét";phase="done"}
+                    if(!ok.isNullOrBlank()){release();transcript=ok;phase="done"}
                     else fail("MIC_SERVICE")
                 }
             }
