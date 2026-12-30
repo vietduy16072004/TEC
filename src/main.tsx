@@ -8,7 +8,7 @@ import {
   Network,
   Sparkles,
   AudioLines,
-  ArrowUpRight,
+  ArrowUpRight, ArrowLeft,
   Music2, ShieldCheck, BookOpen,
   Check,
   ChevronDown,
@@ -282,6 +282,7 @@ function App() {
   }
   function change(p: string, back=false) {
     if (!idle || deleting) return;
+    if(p==="Settings" && !back)settingsOffset.current=0;
     openSection("");
     setDrawer(false);
     if(floating && p!=="Assistant"){closePanel(true);return}
@@ -451,8 +452,6 @@ function App() {
   const wakeSession=useRef<AbortController|null>(null);
   const [canDownload,allowDownload]=useState(false);
   const [missingPack,setMissingPack]=useState("");
-  const [continuous,setContinuous]=useState(localStorage.keepWake==="true");
-  const [sleeping,setSleeping]=useState(false);
   const [backgroundWake,setBackgroundWake]=useState(false);
   const [wakeError,setWakeError]=useState("");
   const [assistantSelected,setAssistantSelected]=useState(false);
@@ -460,8 +459,8 @@ function App() {
   const [savedVoice,saveVoice]=useState("");
   useEffect(()=>{
     if(page!=="Settings" || !android || !native)return;
-    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean,wakeActive:boolean,sleeping:boolean,wakeError:string}>("assistant",{status:true})
-      .then(r=>{setBackgroundWake(!!r.wakeActive);setSleeping(!!r.sleeping);setWakeError(r.wakeError||"");setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
+    const check=()=>{void mobileAction<{selected:boolean,canDownload:boolean,wakeActive:boolean,wakeError:string}>("assistant",{status:true})
+      .then(r=>{setBackgroundWake(!!r.wakeActive);setWakeError(r.wakeError||"");setAssistantSelected(!!r.selected);allowDownload(!!r.canDownload)}).catch(()=>setAssistantSelected(false))};
     check();
     const poll=section==="wake"?window.setInterval(check,2000):0;
     window.addEventListener("focus",check);
@@ -1132,7 +1131,12 @@ function App() {
     "Pair your devices in Space. On your phone, select the PC before sending a command.",
     "In Settings → Wake by voice, select Test and say “Hi Tét”."
   ];
-  const touchStart=useRef<{x:number,y:number}|null>(null);
+  const settingsOffset=useRef(0);
+  const settingsPage=useRef<HTMLElement>(null);
+  React.useLayoutEffect(()=>{
+    if(page==="Settings" && !section && settingsPage.current)
+      settingsPage.current.scrollTop=settingsOffset.current;
+  },[page,section]);
   if(compact===undefined)return null;
   // Prefer different installed speakers. Android often lists local and network copies.
   const sources=new Map<string,typeof voices[number]>();
@@ -1153,22 +1157,14 @@ function App() {
   ];
   const chooser=<button className="cloud-entry" onClick={()=>mobileAction("assistant",{settings:true}).catch(e=>warn(notice(e,vi)))}>
     <Settings2/><span>{vi?"Chọn trợ lý mặc định":"Choose default assistant"}<small>{assistantSelected?(vi?"Đang dùng TEC":"Using TEC"):(vi?"Ứng dụng mặc định → Trợ lý kỹ thuật số → TEC":"Default apps → Digital assistant → TEC")}</small></span><ArrowUpRight/></button>;
-  const walkthrough=<div className="guide" onTouchStart={e=>{
-      const t=e.touches[0];
-      touchStart.current=e.touches.length===1?{x:t.clientX,y:t.clientY}:null;
-    }} onTouchCancel={()=>touchStart.current=null} onTouchEnd={e=>{
-      const start=touchStart.current;
-      touchStart.current=null;
-      if(!start)return;
-      const t=e.changedTouches[0],dx=start.x-t.clientX;
-      if(Math.abs(dx)>40 && Math.abs(dx)>Math.abs(start.y-t.clientY))
-        setStep(i=>(i+Math.sign(dx)+guide.length)%guide.length);
-    }}>
-                <GuideArt step={step} vi={vi}/>
-                <strong>{vi?"TEC làm được gì?":"What can TEC do?"}</strong>
-                <p aria-live="polite">{guide[step]}</p>
-                {guide.map((_,i)=><button key={i} type="button" aria-label={vi?`Hướng dẫn ${i+1} / ${guide.length}`:`Guide ${i+1} / ${guide.length}`} aria-pressed={i===step} onClick={()=>setStep(i)}/>)}
-              </div>;
+  const walkthrough=<GuideCarousel {...{guide,step,setStep,vi}}/>;
+  function settingCard([key,title]:string[],index:number){
+    const Icon=[AudioLines,android?ShieldCheck:Monitor,Volume2,Music2,Settings2,Sparkles,Globe2][index];
+    return <button key={key} className={"feature feature-"+key} onClick={()=>{
+      settingsOffset.current=settingsPage.current?.scrollTop??0;
+      openSection(key);
+    }}><span className="gem"><Icon aria-hidden/></span><span>{title}</span></button>
+  }
   const suggestions=<div className="suggestions">{samples.map(s=><button key={s} onClick={()=>draft(s)}><ArrowUpRight/>{s}</button>)}</div>;
   // Avoid flashing the full interface inside a newly created assistant window.
 
@@ -1563,7 +1559,7 @@ function App() {
             </div>
           </main>
         ) : (
-          <article key={page}>
+          <article ref={settingsPage} key={page+section} className={page==="Settings"?(section?"settings-detail":"settings-home"):""}>
             <div className="heading">
               <h2>{section?groups.find(([key])=>key===section)?.[1]:page==="Library"?libraryTitle:page==="Explore"?explore:tr(page)}</h2>
               {page === "Notes" ? (
@@ -1576,8 +1572,8 @@ function App() {
                   {tr("New note")}
                 </button>
               ) : (
-                <button className="page-close" aria-label={tr("Close")} title={tr("Close")} onClick={() => section?openSection(""):change(trail.current.pop()??"Assistant",true)}>
-                  <X />
+                <button className="page-close" aria-label={section?(vi?"Quay lại":"Back"):tr("Close")} title={section?(vi?"Quay lại":"Back"):tr("Close")} onClick={() => section?openSection(""):change(trail.current.pop()??"Assistant",true)}>
+                  {section?<ArrowLeft/>:<X/>}
                 </button>
               )}
             </div>
@@ -1632,26 +1628,19 @@ function App() {
               <>
                 {!section && <div className="settings-guide">{walkthrough}{android && chooser}</div>}
                 {!section && <div className="settings-index">
-                {groups.map(([key,title],index)=>{
-                  const Icon=[AudioLines,android?ShieldCheck:Monitor,Volume2,Music2,Settings2,Sparkles,Globe2][index];
-                  return <button key={key} onClick={e=>{e.currentTarget.closest(".settings-index")?.parentElement?.scrollTo(0,0);openSection(key)}}><Icon/><span>{title}</span><span aria-hidden>›</span></button>
-                })}
-                <button className="cloud-entry" onClick={() => change("Cloud")}>
-                  <Cloud size={18} />
-                  <span>
-                    <strong>TEC Cloud</strong>
-                    <small>
-                      {vi
-                        ? "Tài khoản, sao lưu và hỗ trợ"
-                        : "Account, backup & support"}
-                    </small>
-                  </span>
-                  <ArrowUpRight size={16} />
-                </button>
-                <button className="cloud-entry library-link" onClick={()=>change("Library")}>
-                  <Library size={20}/><span>{libraryTitle}<small>{vi?"Cách gọi, lệnh và thao tác đã học":"Voice aliases, commands and learned actions"}</small></span>
-                  <ArrowUpRight size={16}/>
-                </button>
+                  <h3>{vi?"Trợ lý và giọng nói":"Assistant and voice"}</h3>
+                  <div className="feature-grid">{groups.slice(0,3).map(settingCard)}</div>
+                  <h3>{vi?"Công cụ và tùy chỉnh":"Tools and preferences"}</h3>
+                  <div className="feature-grid">{groups.slice(3).map((item,i)=>settingCard(item,i+3))}</div>
+                  <h3>{vi?"Tài khoản và thư viện":"Account and library"}</h3>
+                  <div className="feature-grid">
+                    <button className="feature feature-cloud" onClick={()=>{settingsOffset.current=settingsPage.current?.scrollTop??0;change("Cloud")}}>
+                      <span className="gem"><Cloud/></span><span>TEC Cloud<small>{vi?"Tài khoản, sao lưu và hỗ trợ":"Account, backup & support"}</small></span><ArrowUpRight/>
+                    </button>
+                    <button className="feature feature-library" onClick={()=>{settingsOffset.current=settingsPage.current?.scrollTop??0;change("Library")}}>
+                      <span className="gem"><Library/></span><span>{libraryTitle}<small>{vi?"Cách gọi, lệnh và thao tác đã học":"Voice aliases, commands and learned actions"}</small></span><ArrowUpRight/>
+                    </button>
+                  </div>
                 </div>}
                 {section==="device" && android ? (
                   <section className="panel">
@@ -1933,20 +1922,10 @@ function App() {
                   </>}
                   {android && <>{chooser}
                     <p>{vi?"Gọi “Hi Tét”, “Hi Téc”, “Tét”, “Téc” hoặc đánh vần T-A-C, T-E-C. Chờ bảng nổi rồi nói lệnh.":"Say “Hi Tét”, “Hi Téc”, “Tét”, “Téc” or spell T-A-C or T-E-C. Wait for the panel before speaking."}</p>
-                    <p>{vi?"Cần Android 12+, quyền micrô và TEC làm trợ lý mặc định. TEC tạm dừng khi khóa máy, gọi điện hoặc phát nội dung đa phương tiện. Chấm xanh cho biết micrô đang hoạt động.":"Requires Android 12+, microphone access and TEC as default assistant. Listening pauses during calls, media playback and screen lock. Android indicates microphone use in green."}</p>
-                    <label className="wake-switch">{vi?"Tiếp tục nghe khi yên lặng":"Keep listening in silence"}
-                      <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe liên tục":"Continuous listening"} aria-checked={continuous} onClick={async()=>{
-                        try{
-                          if(backgroundWake)await mobileAction("assistant",{backgroundWake:true,continuous:!continuous,lang});
-                          localStorage.keepWake=String(!continuous);setContinuous(!continuous);
-                        }catch(e){warn(notice(e,vi))}
-                      }}><i/></button>
-                    </label>
-                    {!continuous && <p>{vi?"Sau 60 giây yên lặng, TEC tắt micrô và không nghe được câu gọi. Chạm thông báo TEC, mở khóa máy hoặc gọi trợ lý bằng nút để nghe lại.":"After 60 seconds of silence the microphone turns off. Tap the TEC notification, unlock the phone or use the assistant button to resume."}</p>}
-                    {sleeping && backgroundWake && <button onClick={()=>mobileAction("assistant",{backgroundWake:true,continuous,lang}).catch(e=>warn(notice(e,vi)))}>{vi?"Micrô đã tắt · Nghe lại":"Microphone off · Resume listening"}</button>}
+                    <p>{vi?"Cần Android 12+, quyền micrô và TEC làm trợ lý mặc định. Khi yên lặng, TEC ngừng phân tích giọng nói nhưng vẫn dùng micrô để nhận âm thanh. TEC tự nhả micrô khi khóa máy hoặc khi Android báo đang phát âm thanh hay có cuộc gọi, rồi tự nghe lại.":"Requires Android 12+, microphone access and TEC as default assistant. In silence, speech processing pauses but the microphone stays active to detect sound. TEC releases the microphone during screen lock, reported playback or calls and resumes automatically."}</p>
                     <label className="wake-switch">{vi?"Nghe khi dùng ứng dụng khác":"Listen across apps"}
                       <button className="toggle" type="button" role="switch" aria-label={vi?"Nghe nền":"Background listening"} aria-checked={backgroundWake} onClick={async()=>{
-                        try{await mobileAction("assistant",{backgroundWake:!backgroundWake,continuous,lang});setBackgroundWake(!backgroundWake);warn("")}
+                        try{await mobileAction("assistant",{backgroundWake:!backgroundWake,lang});setBackgroundWake(!backgroundWake);warn("")}
                         catch{warn(vi?"Chọn TEC làm trợ lý, cấp quyền micrô và thử nhận dạng trên máy trước.":"Select TEC, allow microphone access and test on-device speech first.")}
                       }}><i/></button>
                     </label>
@@ -2160,6 +2139,51 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+
+function GuideCarousel({guide,step,setStep,vi}:{guide:string[],step:number,setStep:(n:number)=>void,vi:boolean}){
+  const drag=useRef<{id:number,x:number,y:number}|null>(null);
+  function finish(el:HTMLDivElement){
+    drag.current=null;
+    el.style.removeProperty("--drag");
+    el.classList.remove("dragging");
+  }
+  const count=guide.length;
+  const previous=useRef(step);
+  React.useLayoutEffect(()=>{previous.current=step},[step]);
+  return <div className="guide" role="group" aria-label={vi?"Hướng dẫn":"Guide"}>
+    <div className="guide-track" onPointerDown={e=>{
+      if(!e.isPrimary || e.button!==0)return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current={id:e.pointerId,x:e.clientX,y:e.clientY};
+    }} onPointerMove={e=>{
+      const start=drag.current,el=e.currentTarget;
+      if(!start || start.id!==e.pointerId)return;
+      const dx=e.clientX-start.x;
+      if(!el.classList.contains("dragging") && Math.abs(dx)<=Math.abs(e.clientY-start.y))return;
+      el.classList.add("dragging");
+      el.style.setProperty("--drag",Math.max(-el.clientWidth,Math.min(dx,el.clientWidth))+"px");
+    }} onPointerUp={e=>{
+      const start=drag.current;
+      if(!start || start.id!==e.pointerId)return;
+      const dx=start.x-e.clientX;
+      finish(e.currentTarget);
+      if(Math.abs(dx)>Math.min(44,e.currentTarget.clientWidth*.16) && Math.abs(dx)>Math.abs(start.y-e.clientY))
+        setStep((step+Math.sign(dx)+count)%count);
+    }} onLostPointerCapture={e=>{if(drag.current?.id===e.pointerId)finish(e.currentTarget)}}>
+      {guide.map((text,i)=>{
+        const half=Math.floor(count/2);
+        const offset=(i-step+count+half)%count-half;
+        return <div className="guide-slide" key={i} aria-hidden={i!==step} data-far={i!==step && i!==previous.current && previous.current!==step}
+          style={{transform:"translate3d(calc("+offset*100+"% + var(--drag, 0px)),0,0)"}}>
+          <GuideArt step={i} vi={vi}/>
+          <strong>{vi?"TEC làm được gì?":"What can TEC do?"}</strong>
+          <p>{text}</p>
+        </div>
+      })}
+    </div>
+    {guide.map((text,i)=><button key={i} type="button" aria-label={(vi?"Hướng dẫn ":"Guide ")+(i+1)+" / "+count+" · "+text} aria-pressed={i===step} onClick={()=>setStep(i)}/>)}
+  </div>
+}
 
 function GuideArt({step,vi}:{step:number,vi:boolean}){
   const Icon=[Mic,BookOpen,AudioLines,Monitor,Mic][step];

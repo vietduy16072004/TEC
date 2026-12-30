@@ -38,7 +38,7 @@ internal object HiTet {
         audio=null
         worker.execute{if(owner==null){model?.close();model=null}}
     }
-    @Synchronized fun start(token:Any,context:Context,sleepOnSilence:Boolean=false,done:(String?)->Unit){
+    @Synchronized fun start(token:Any,context:Context,done:(String?)->Unit){
         owner?.let{stop(it)}
         owner=token
         worker.execute{
@@ -66,7 +66,6 @@ internal object HiTet {
                     val recent=java.util.ArrayDeque<ShortArray>()
                     var noise=45.0
                     var tail=0
-                    var quietSamples=0
                     while(owner===token){
                         val count=mic.read(data,0,data.size)
                         check(count>0)
@@ -76,10 +75,6 @@ internal object HiTet {
                         val audible=rms>maxOf(60.0,noise*2.3)
                         if(!audible)noise=noise*.95+rms*.05
                         else noise=minOf(650.0,noise*.996+rms*.004)
-                        if(sleepOnSilence){
-                            quietSamples=if(audible)0 else quietSamples+count
-                            if(quietSamples>=60*16000)return@runCatching ""
-                        }
                         if(audible)tail=26
                         if(tail==0){
                             if(recent.size==5)recent.removeFirst()
