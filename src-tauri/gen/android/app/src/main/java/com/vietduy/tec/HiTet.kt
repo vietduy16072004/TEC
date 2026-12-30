@@ -38,6 +38,31 @@ internal object HiTet {
         audio=null
         worker.execute{if(owner==null){model?.close();model=null}}
     }
+    private fun confident(frame:JSONObject,text:String):Boolean{
+        val words=frame.optJSONArray("result")?:return false
+        if(words.length()!=text.count{it==' '}+1)return false
+        val threshold=if(words.length()==1)0.96 else 0.80
+        return (0 until words.length()).all{words.getJSONObject(it).optDouble("conf",0.0)>=threshold}
+    }
+
+    // Recheck only uncertain two-word greetings using the original v4 vocabulary.
+    // No second microphone or ongoing second decoder.
+    private fun confirmGreeting(model:Model,samples:ShortArray,size:Int):Boolean{
+        val check=Recognizer(model,16000f,"""["hai tét","hi tét","[unk]"]""")
+        try{
+            check.setWords(true)
+            val chunk=ShortArray(800)
+            var ended=false
+            for(offset in 0 until size step chunk.size){
+                val n=minOf(chunk.size,size-offset)
+                samples.copyInto(chunk,0,offset,offset+n)
+                if(check.acceptWaveForm(chunk,n)){ended=true;break}
+            }
+            val frame=JSONObject(if(ended)check.result else check.finalResult)
+            val text=frame.optString("text")
+            return text in listOf("hai tét","hi tét") && confident(frame,text)
+        }finally{check.close()}
+    }
     @Synchronized fun start(token:Any,context:Context,done:(String?)->Unit){
         owner?.let{stop(it)}
         owner=token
@@ -53,7 +78,8 @@ internal object HiTet {
                 )
                 // Give the decoder alternatives for common near misses.
                 val grammar=org.json.JSONArray(phrases.keys+listOf("tết","tiệc","hai tết","[unk]"))
-                val recognizer=Recognizer(load(context),16000f,grammar.toString())
+                val loaded=load(context)
+                val recognizer=Recognizer(loaded,16000f,grammar.toString())
                 try {
                     recognizer.setWords(true)
                     val mic=synchronized(this){
@@ -64,6 +90,13 @@ internal object HiTet {
                     // 50 ms frames. Preserve the start of "Hi" while skipping recognition in silence.
                     val data=ShortArray(800)
                     val recent=java.util.ArrayDeque<ShortArray>()
+                    val utterance=ShortArray(3*16000)
+                    var size=0
+                    fun feed(frame:ShortArray,n:Int):Boolean{
+                        if(size+n<=utterance.size)frame.copyInto(utterance,size,0,n)
+                        size=minOf(size+n,utterance.size+1)
+                        return recognizer.acceptWaveForm(frame,n)
+                    }
                     var noise=45.0
                     var tail=0
                     while(owner===token){
@@ -83,21 +116,23 @@ internal object HiTet {
                         }
                         while(recent.isNotEmpty()){
                             val frame=recent.removeFirst()
-                            recognizer.acceptWaveForm(frame,frame.size)
+                            feed(frame,frame.size)
                         }
                         tail--
-                        if(!recognizer.acceptWaveForm(data,count)){
-                            if(tail==0)recognizer.reset()
-                            continue
-                        }
-                        val frame=JSONObject(recognizer.result)
+                        val ended=feed(data,count)
+                        if(!ended && tail!=0)continue
+                        // Flush pending words instead of dropping a short phrase at the silence boundary.
+                        val frame=JSONObject(if(ended)recognizer.result else recognizer.finalResult)
+                        if(!ended)recognizer.reset()
+                        val length=size
+                        size=0
                         val text=frame.optString("text")
-                        val phrase=phrases[text]?:continue
-                        val words=frame.optJSONArray("result")?:continue
-                        if(words.length()!=text.split(" ").size)continue
-                        val threshold=if(words.length()==1)0.96 else 0.80
-                        if((0 until words.length()).all{words.getJSONObject(it).optDouble("conf",0.0)>=threshold})
-                            return@runCatching phrase
+                        val phrase=phrases[text]
+                        if(phrase!=null && confident(frame,text))return@runCatching phrase
+                        val parts=text.split(' ')
+                        if(parts.size in 2..3 && parts.any{it=="hi" || it=="hai"} &&
+                            length<=utterance.size && owner===token && confirmGreeting(loaded,utterance,length))
+                            return@runCatching phrase?:"Hi Tét"
                     }
                     null
                 } finally {recognizer.close()}
