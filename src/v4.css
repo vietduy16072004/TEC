@@ -130,3 +130,14 @@
 
 .voices button.save-voice{position:sticky;top:4px;background:var(--surface);border:1px solid var(--edge);color:var(--accent);z-index:1}
 .desktop-mini .subtitle[hidden]{display:none}
+
+.settings-guide .guide{padding:14px 16px;font-size:17px;display:flow-root}
+.settings-guide .guide-art{float:right;width:33%;height:98px;margin:0 0 6px 8px}
+.settings-guide .guide p{font-size:14px;margin:6px 0 12px}
+.settings-guide .guide button{width:30px;height:30px;min-height:30px;margin-right:5px;padding:0}
+.player-options{display:grid;gap:9px}
+.player-options label{display:grid;grid-template-columns:32px 1fr 22px;align-items:center;gap:12px;min-height:62px;padding:10px 14px;border:1px solid var(--edge);border-radius:16px;background:var(--surface);cursor:pointer;color:var(--fg)}
+.player-options label.selected,.player-options label:focus-within{border-color:var(--accent);background:linear-gradient(115deg,#3faee922,#806cff18)}
+.player-options :is(img,svg,b){width:32px;height:32px;color:var(--accent)}
+.player-options b{display:grid;place-items:center;color:white;border-radius:11px;background:linear-gradient(135deg,#ee389b,#7535cd 55%,#198af4);font:bold 21px system-ui}
+.player-options input[type=radio]{width:20px;height:20px;margin:0;accent-color:var(--accent)}

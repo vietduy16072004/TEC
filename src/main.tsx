@@ -1134,7 +1134,7 @@ function App() {
     return {name,style,id:"tec-tone-"+i+":"+(source?.id||""),local:source?.local};
   });
   const groups=[
-    ["guide",vi?"Hướng dẫn":"Getting started"],["wake",vi?"Gọi TEC bằng giọng nói":"Wake by voice"],
+    ["wake",vi?"Gọi TEC bằng giọng nói":"Wake by voice"],
     ["device",android?(vi?"Trợ lý và quyền":"Assistant and permissions"):(vi?"Micrô và Windows":"Microphone and Windows")],
     ["voice",vi?"Thư viện giọng đọc":"Voice library"],["music",vi?"Trình phát nhạc":"Music player"],
     ["prefs",vi?"Tùy chọn":"Preferences"],...android?[]:[["ai","AI"],["browser",vi?"Trình duyệt":"Browser"]]
@@ -1609,10 +1609,10 @@ function App() {
               />
             ) : page === "Settings" ? (
               <>
-                {section==="guide" && <>{walkthrough}{android && chooser}</>}
+                {!section && <div className="settings-guide">{walkthrough}{android && chooser}</div>}
                 {!section && <div className="settings-index">
                 {groups.map(([key,title],index)=>{
-                  const Icon=[BookOpen,AudioLines,android?ShieldCheck:Monitor,Volume2,Music2,Settings2,Sparkles,Globe2][index];
+                  const Icon=[AudioLines,android?ShieldCheck:Monitor,Volume2,Music2,Settings2,Sparkles,Globe2][index];
                   return <button key={key} onClick={e=>{e.currentTarget.closest(".settings-index")?.parentElement?.scrollTo(0,0);openSection(key)}}><Icon/><span>{title}</span><span aria-hidden>›</span></button>
                 })}
                 <button className="cloud-entry" onClick={() => change("Cloud")}>
@@ -1876,10 +1876,16 @@ function App() {
                 </section>
                 </>}
                 {section==="music" && <section className="voices"><GuideArt step={2} vi={vi}/>
-                  <select aria-label={vi?"Trình phát nhạc":"Music player"} value={player} onChange={e=>{localStorage.player=e.target.value;setPlayer(e.target.value)}}>
-                    <option value="">{vi?"Phiên đang hoạt động":"Active session"}</option>
-                    {["Spotify","YouTube Music","Zing MP3"].map(name=><option key={name}>{name}</option>)}
-                  </select>
+                  <div className="player-options" role="radiogroup" aria-label={vi?"Trình phát nhạc":"Music player"}>
+                    {["","Spotify","YouTube Music","Zing MP3"].map(name=>
+                      <label key={name} className={player===name?"selected":""}>
+                        {!name?<AudioLines aria-hidden/>:name==="Zing MP3"?<b aria-hidden>Z</b>:
+                          <img alt="" src={name==="Spotify"?"/apps/spotify.svg":"/apps/youtubemusic.svg"}/>}
+                        <span>{name||(vi?"Phiên đang hoạt động":"Active session")}</span>
+                        <input type="radio" name="music-player" checked={player===name}
+                          onChange={()=>{localStorage.player=name;setPlayer(name)}}/>
+                      </label>)}
+                  </div>
                 </section>}
                 {section==="voice" && <section className="voices">
                   {vi && <p>{speakers.length?"Có "+speakers.length+" giọng hệ thống sau khi gộp các bản trùng tên. ":"Đang dùng giọng mặc định. "}Sáu kiểu đọc kết hợp các giọng có sẵn với tốc độ và cao độ riêng.</p>}

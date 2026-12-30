@@ -63,7 +63,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     override fun onCreateContentView(): View {
-        panel = WebView(host)
+        panel = WebView(host).apply { visibility = View.INVISIBLE }
         panel.setBackgroundColor(Color.TRANSPARENT)
         panel.settings.apply {
             javaScriptEnabled = true
@@ -141,6 +141,12 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         val failure=failed
         failed=null
         panel.evaluateJavascript("beginPanel($key,"+(cmd==null && failure==null)+")", null)
+        // A reused WebView may still have a composited frame from the previous session.
+        panel.postVisualStateCallback(key.toLong(), object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (visible && generation == key) panel.visibility = View.VISIBLE
+            }
+        })
         if(failure!=null)panel.evaluateJavascript("selectionFailed("+JSONObject.quote(failure)+")",null)
         if(cmd!=null && JSONObject(cmd).optString("target")!="app"){handle("run",cmd);return}
         scan?.cancel(true)
@@ -253,6 +259,7 @@ class TecSession(private val host: Context) : VoiceInteractionSession(host) {
         scan?.cancel(true)
         generation++
         speech.background()
+        if (::panel.isInitialized) panel.visibility = View.INVISIBLE
         if (loaded) panel.evaluateJavascript("endPanel()", null)
         if(::ripple.isInitialized)ripple.stop()
         super.onHide()
