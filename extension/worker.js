@@ -195,16 +195,21 @@ async function operate(job) {
         if(job.firstChat)return url.origin===location.origin &&
           /^\/(?:e2ee\/)?t\/\d+\/?$/.test(url.pathname) &&
           !url.search && !url.hash && !!el.closest('[role="grid"],[role="list"],[role="navigation"],nav');
-        return url.origin === location.origin && url.pathname === "/watch" &&
+        if (url.origin !== location.origin) return false;
+        if (url.pathname === "/playlist")
+          return /^[\w-]{2,128}$/.test(url.searchParams.get("list") || "") &&
+            !el.closest("nav,[role=navigation],ytd-guide-renderer,ytd-mini-guide-renderer");
+        return url.pathname === "/watch" &&
           /^[\w-]{11}$/.test(url.searchParams.get("v") || "");
       }).sort((a,b) => {
         const x=a.getBoundingClientRect(), y=b.getBoundingClientRect();
         return x.top-y.top || x.left-y.left;
       });
       const unique = candidates.filter((el,i)=>candidates.findIndex(x=>x.href===el.href)===i);
-      const normalize = s=>s.normalize("NFC").trim().toLowerCase();
+      const normalize = s=>s.normalize("NFD").replace(/\p{M}/gu,"").trim()
+        .toLowerCase().replace(/đ/g,"d").replace(/\s+/g," ");
       const matches = job.firstChat && job.contact ? unique.filter(el=>
-        normalize((el.innerText || el.getAttribute("aria-label") || "").split(/[\\n,]/)[0])===normalize(job.contact)) : [];
+        normalize((el.innerText || el.getAttribute("aria-label") || "").split(/[\n\r,•·|]|\s+\d{1,2}:\d{2}\b/)[0])===normalize(job.contact)) : [];
       const first = job.contact ? (matches.length===1?matches[0]:null) : unique[(job.position||1)-1];
       const index=nodes.indexOf(first);
       const choice=controls[index];

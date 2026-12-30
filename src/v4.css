@@ -121,11 +121,19 @@
 }
 
 .desktop-mini main{border:1px solid var(--edge);background:linear-gradient(125deg,var(--halo),var(--bg) 62%,var(--bloom))}
-.desktop-mini .ribbon{max-height:46px}
-.desktop-mini .mini-ideas{display:flex;max-width:100%;gap:6px;overflow:auto;scrollbar-width:none}
+.desktop-mini .ribbon{max-height:38px}
+.desktop-mini .mini-ideas{display:flex;max-width:100%;gap:6px;overflow-x:auto;scrollbar-width:none;flex:none;padding:2px}
+.desktop-mini .mini-ideas button{flex:none;background:var(--tile);border-color:var(--edge)}
+.desktop-mini .mini-ideas button:is(:hover,:focus-visible){border-color:var(--accent);color:var(--accent)}
 .mini-ideas button{font-size:12px;min-height:30px;padding:4px 9px;background:var(--hi);white-space:nowrap;border:1px solid var(--edge);border-radius:18px}
 .desktop-mini .hero .primary{min-height:34px}
-@media(prefers-reduced-motion:no-preference){.desktop-mini main{animation:mini-shine 1.6s ease-out}}
+@media(prefers-reduced-motion:no-preference){
+ .desktop-mini main{position:relative;overflow:hidden;animation:mini-shine 1.85s ease-out}
+ .desktop-mini main::after{content:"";position:absolute;pointer-events:none;inset:0;transform-origin:bottom right;background:radial-gradient(farthest-corner at bottom right,transparent 56%,#17233b21 71%,#336aaa08 79%,#caf9ff3b 84%,#c4bbff15 90%,transparent);animation:mini-ripple .56s ease-out both}
+ .desktop-mini .mini-ideas{animation:mini-suggest .24s .18s backwards}
+}
+@keyframes mini-ripple{from{transform:scale(.16)}70%{opacity:1}to{transform:scale(1.6);opacity:0}}
+@keyframes mini-suggest{from{opacity:0;transform:translateY(6px)}}
 @keyframes mini-shine{30%{box-shadow:inset 6px 0 16px #08d8ed80,inset -6px 0 16px #b187ff90}}
 
 .voices button.save-voice{position:sticky;top:4px;background:var(--surface);border:1px solid var(--edge);color:var(--accent);z-index:1}
