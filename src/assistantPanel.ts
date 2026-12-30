@@ -8,14 +8,14 @@ const root=document.body;
 root.innerHTML=`
 <style>
 *{box-sizing:border-box}
-body{margin:0;display:flex;height:100vh;height:100dvh;align-items:end;background:#0003;color:white;font:16px system-ui}
-main{width:100%;padding:10px 16px 18px;background:linear-gradient(145deg,#16213cee,#111323f7);border:1px solid #ffffff30;border-radius:26px 26px 0 0}
+body{margin:0;overflow:hidden;-webkit-text-size-adjust:100%;display:flex;height:100vh;height:100dvh;align-items:end;background:#0003;color:white;font:16px system-ui}
+main{width:100%;padding:6px 12px 12px;background:linear-gradient(145deg,#16213cee,#111323f7);border:1px solid #ffffff30;border-radius:26px 26px 0 0}
 header,form{display:flex;align-items:center;gap:8px}
-header{justify-content:flex-end;margin-bottom:8px}
+header{position:absolute;right:6px;top:1px}main{position:relative}
 b{font:bold italic 24px system-ui;background:linear-gradient(105deg,#10e2ff,#a26bff);color:transparent;background-clip:text}
 button{border:0;color:inherit;background:transparent;min-width:44px;height:44px;border-radius:50%;font-size:22px}
 button:active{background:#ffffff24}
-form{border-radius:32px;padding:6px;background:#ffffff10;border:1px solid #a7a7ff6b}
+form{min-width:0;border-radius:32px;padding:4px;background:#ffffff10;border:1px solid #a7a7ff6b}
 input{font:inherit;background:none;min-width:0;flex:1;border:0;color:white;outline:none}
 input::placeholder{color:#c8cce1}
 #mic,#send{background:linear-gradient(135deg,#3388ff,#8954ff);display:grid;place-items:center}
@@ -24,13 +24,30 @@ input::placeholder{color:#c8cce1}
 #info{color:#dde3ff;font-size:14px;line-height:1.5;margin:0 6px 10px}
 #info:empty{display:none}
 #players button{font-size:14px;color:#adcfff;border-radius:12px}#grant{font-size:15px;color:#b7caff}
-canvas{display:block;width:100%;height:54px}
-@keyframes rise{from{transform:translateY(25px);opacity:.3}}
-@media(prefers-reduced-motion:reduce){.awake main,.awake main{animation:rise .24s .12s backwards}
-body.awake:after{content:"";position:fixed;inset:0;pointer-events:none;border-radius:30px;animation:halo 1.5s .14s both}
-@keyframes halo{0%{opacity:0;transform:scale(.94)}30%{opacity:1;box-shadow:inset 9px 1px 22px #18e8ed,inset -9px -5px 25px #bc77ff,inset 0 -8px 28px #4399ff}100%{transform:scale(1.03);opacity:0}}
-.awake #ideas{animation:rise .35s .18s backwards}
-@media(prefers-reduced-motion:reduce){body.awake:after,.awake #ideas,.awake main{animation:none}}
+canvas{display:block;width:calc(100% - 76px);height:38px;margin:0 auto 4px}
+.wrap{position:relative;width:100%;min-width:0}
+#ideas{position:absolute;left:12px;right:12px;bottom:calc(100% + 10px);display:flex;gap:6px;overflow:auto;scrollbar-width:none}
+#ideas button{flex:none;font-size:13px;height:36px;white-space:nowrap;padding:0 12px;background:#101b2fe8;border:1px solid #ffffff44;border-radius:24px}
+body:not(.awake) .wrap{visibility:hidden}
+.awake main{transform-origin:bottom center;animation:lift .48s cubic-bezier(.2,.74,.22,1) both}
+@keyframes lift{
+  0%{transform:translateY(62%) scale(.97);opacity:0}
+  45%{transform:translateY(6%) rotate(1.6deg);opacity:.88}
+  100%{transform:none;opacity:1}
+}
+body.awake:after{content:"";position:fixed;inset:0;pointer-events:none;border-radius:26px;
+  box-shadow:inset -5px 0 14px #5beaff,inset 5px -3px 16px #fc9fda,inset 0 -5px 20px #ffe3a0,inset 0 2px 9px #fff9;
+  animation:halo 1.85s ease-out both}
+@keyframes halo{
+  0%{opacity:0;transform:translateX(2%) scale(1.04)}
+  24%{opacity:1;transform:translateX(-.5%) scale(1.012)}
+  45%{opacity:.94;transform:none}
+  75%{opacity:.6}
+  100%{opacity:0;transform:scale(1.02)}
+}
+.awake #ideas{animation:suggest .28s .48s backwards}
+@keyframes suggest{from{transform:translateY(8px);opacity:0}}
+@media(prefers-reduced-motion:reduce){body.awake:after{display:none}.awake #ideas,.awake main{animation:none}}
 @media(max-height:300px){#ideas{display:none}}
 </style>
 <div class="wrap"><aside id="ideas"></aside>

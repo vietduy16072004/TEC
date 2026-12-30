@@ -67,3 +67,9 @@ test("chat positions and explicit names survive app qualifiers",()=>{
   assert.equal(chatSelection("Cuộn xuống mở tin nhắn của An Nguyễn trên Messenger")?.contact,"An Nguyễn");
   assert.equal(chatSelection("Mở tin nhắn thứ hai rồi gửi"),undefined);
 });
+
+test("chat names work without a preposition and never absorb extra actions",()=>{
+  assert.deepEqual(chatSelection("Mở tin nhắn Lợi Nguyễn"),{position:1,contact:"Lợi Nguyễn"});
+  assert.equal(chatSelection("Mở phiên chat An Trần trên AB.")?.contact,"An Trần");
+  for(const tail of ["thứ 0","số 100","An rồi gửi","An và xóa","của"])assert.equal(chatSelection("Mở tin nhắn "+tail),undefined);
+});

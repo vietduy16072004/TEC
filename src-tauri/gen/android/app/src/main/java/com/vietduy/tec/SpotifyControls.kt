@@ -104,7 +104,8 @@ class SpotifyControls : AccessibilityService() {
                 val visible=nodes(root,pkg).filter{!it.isPassword && it.isEnabled}
                 val rows=selectionRows(visible,chat,pkg)
                 if(rows.isEmpty())return@runCatching "retry"
-                val matches=if(contact.isNotBlank())rows.filter{it.title.equals(contact,true)} else emptyList()
+                val wanted=VisibleContent.key(contact)
+                val matches=if(wanted.isNotBlank())rows.filter{VisibleContent.key(it.title)==wanted} else emptyList()
                 if(matches.size>1)return@runCatching "missing"
                 val index=if(contact.isNotBlank())matches.singleOrNull() else if(!chat || pages==0 && position<=rows.size)
                     rows.getOrNull(position-1) else rows.firstOrNull{seen.add(it.identity) && seen.size==position}
@@ -113,6 +114,11 @@ class SpotifyControls : AccessibilityService() {
                     val n=index.node
                     if(!n.refresh() || n.box()!=index.bounds || !n.isVisibleToUser || !n.isEnabled ||
                         n.packageName?.toString()!=pkg || n.labels()!=index.labels)return@runCatching "missing"
+                    if(contact.isNotBlank()){
+                        val fresh=selectionRows(nodes(root,pkg).filter{!it.isPassword && it.isEnabled},true,pkg)
+                            .singleOrNull{VisibleContent.key(it.title)==wanted}
+                        if(fresh==null || fresh.node!=n || fresh.bounds!=index.bounds)return@runCatching "missing"
+                    }
                     return@runCatching if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK))"clicked" else "missing"
                 }
                 if(!chat || pages>=6)return@runCatching "missing"
@@ -139,7 +145,7 @@ class SpotifyControls : AccessibilityService() {
         val filters=Regex("""^(tất cả|chưa đọc|nhóm|all|unread|groups)(?:,|$)""")
         val below=if(chat)visible.filter{it.labels().any(filters::containsMatchIn) && it.box().bottom<screen.heightPixels*.65}
             .maxOfOrNull{it.box().bottom}?:0 else 0
-        val video=Regex("""lượt xem|views?\b|\b\d+(?:[.,]\d+)?\s*(?:tr|n|nghìn|triệu|tỷ)\b.*\b(?:năm|tháng|tuần|ngày|giờ) trước|phút.*giây|danh sách kết hợp|tuyển tập|\bmix[ :]|playlist|video renderer|video_title|video_thumbnail""")
+        val video=Regex("""lượt xem|views?\b|\b\d+(?:[.,]\d+)?\s*(?:tr|n|nghìn|triệu|tỷ)\b.*\b(?:năm|tháng|tuần|ngày|giờ) trước|phút.*giây|video renderer|video_title|video_thumbnail""")
         val duration=Regex("""\b\d{1,2}:\d{2}\b|\b\d+ (?:minutes?|seconds?|phút|giây)\b""")
         val stamp=Regex("""\b\d{1,2}:\d{2}\b|\b(?:th ?[2-7]|cn|mon|tue|wed|thu|fri|sat|sun|yesterday|hôm qua|\d+ ?(?:phút|giờ|min|hours?|m|h|d))\b|(?:bạn|you):|thread_item|conversation_item|chat_row""")
         val blocked=Regex("""sponsored|được tài trợ|quảng cáo|advertisement|\bad\b|^shorts\b|thêm tin|meta ai|new message|tin nhắn mới""")
@@ -166,13 +172,21 @@ class SpotifyControls : AccessibilityService() {
                 // Some localized YouTube cards expose the title and age, but no duration.
                 val card=bounds.width()>=screen.widthPixels*.72 && bounds.height()>=bounds.width()*.45 &&
                     bounds.height()<=bounds.width()*1.3 && metadata.containsMatchIn(text) && text.length>=24
-                if(!card && !duration.containsMatchIn(text) && !video.containsMatchIn(text))return@mapNotNull null
+                val mix=parts.any(VisibleContent::isPlaylist) ||
+                    (bounds.width()>=screen.widthPixels*.72 && bounds.height()>=bounds.width()*.4 && bounds.height()<=bounds.width()*.7 &&
+                        labels.any{(box,label)->box.top in bounds.bottom..(bounds.bottom+bounds.width()/10) &&
+                            box.width()>=bounds.width()*.5 && VisibleContent.isPlaylist(label)})
+                if(!mix && !card && !duration.containsMatchIn(text) && !video.containsMatchIn(text))return@mapNotNull null
             }
-            val main=button.labels().firstOrNull() ?: visible.asSequence()
-                .filter{bounds.contains(it.box())}.sortedBy{it.box().top}
-                .flatMap{it.labels().asSequence()}.firstOrNull{it.any(Char::isLetter)}.orEmpty()
-            val title=main.substringBefore(',').substringBefore('•').substringBefore('\n').trim()
-                .removePrefix("cuộc trò chuyện với ").removePrefix("chat with ")
+            // Prefer the inbox title line over avatar descriptions, timestamps and previews.
+            val heading=if(chat) visible.asSequence().filter{child->
+                val box=child.box()
+                child!=button && bounds.contains(box) && box.centerY()<=bounds.centerY() &&
+                    box.left>=bounds.left+bounds.width()/9 && box.left<bounds.left+bounds.width()*2/3
+            }.sortedBy{it.box().top}.mapNotNull{child->
+                child.labels().firstOrNull{it.any(Char::isLetter) && !stamp.containsMatchIn(it)}
+            }.firstOrNull() else null
+            val title=VisibleContent.title(heading ?: button.labels().firstOrNull().orEmpty())
             Row(button,bounds,button.labels(),title,text)
         }.sortedWith(compareBy({it.bounds.top},{it.bounds.left},{it.bounds.height()}))
         return candidates.distinctBy{it.bounds}

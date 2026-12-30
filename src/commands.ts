@@ -154,14 +154,18 @@ export function chatSelection(text:string){
   const english=body.match(/^(?:open|select) (?:the )?(first|second|third|fourth|fifth|\d+)(?:st|nd|rd|th)? (?:chat|message|conversation)$/iu);
   if(!match && !english)return;
   const tail=match?.[1]??english?.[1]??"";
-  const name=tail.match(/^(?:của|với|tên|theo tên) ([\p{L}\p{M}\d .'-]{1,64})$/iu)?.[1]?.trim();
-  if(name && !/\b(?:rồi|và|gửi|sau đó) /iu.test(name))return {position:1,contact:name};
   const word=tail.toLowerCase().replace(/^(?:thứ|số) /u,"");
   const vi=["","một","hai","ba","bốn","năm","sáu","bảy","tám","chín","mười"];
   const en=["","first","second","third","fourth","fifth"];
   const position=["","đầu","đầu tiên","nhất"].includes(word)?1:
     /^[1-9]\d?$/.test(word)?Number(word):word==="tư"?4:Math.max(vi.indexOf(word),en.indexOf(word));
   if(position>0)return {position,contact:""};
+  // Bare names are common in spoken Vietnamese. Never reinterpret a bad index as a name.
+  if(/^(?:thứ|số|đầu|\d+)(?:\s|$)/iu.test(tail))return;
+  const name=tail.replace(/^(?:của|với|tên|theo tên) /iu,"").trim();
+  if(/^[\p{L}][\p{L}\p{M}\d .'-]{0,63}$/u.test(name) &&
+     !/(?:^|\s)(?:rồi|và|gửi|sau đó|xóa|xoá|nhắn|của|với|theo tên)(?:\s|$)/iu.test(name))
+    return {position:1,contact:name};
 }
 export function firstChat(text:string){return !!chatSelection(text)}
 export function firstVideo(text:string){
